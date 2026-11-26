@@ -4,7 +4,7 @@
 
 # SHChatGames
 
-*Mini-jeux de chat automatiques (mot à taper, mot à l'envers, calcul, suite, clic) avec récompenses.*
+*Mini-jeux de chat automatiques (mot à taper, mot à l'envers, calcul, suite, clic, craft) avec récompenses.*
 
 <img src="https://img.shields.io/badge/Paper-26.3-f2a900?style=for-the-badge" alt="Paper 26.3"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale-3aa655?style=for-the-badge" alt="SkyHand Opale">
 
@@ -14,7 +14,9 @@
 
 ## Présentation
 
-Mini-jeux de chat automatiques (mot à taper, mot à l'envers, calcul, suite, clic) avec récompenses.
+Mini-jeux de chat automatiques (mot à taper, mot à l'envers, calcul, suite, clic, craft) avec récompenses.
+
+Le jeu « craft » annonce un objet (un Établi, un Coffre…) : le premier joueur qui le fabrique gagne. Les objets possibles et leur nom affiché sont dans `games.craft.items` ; seul l'objet ordinaire compte (pas un objet du même matériau personnalisé par un plugin), et un clic sur le résultat que le jeu refuse (inventaire plein, curseur ou barre d'action occupés) ne fait pas gagner.
 
 Utilisé sur : **Opale**.
 
@@ -68,7 +70,7 @@ Au démarrage, la console indique `SHNetwork détecté : un seul jeu du chat pou
 | Commande | Alias | Description | Permission |
 |---|---|---|---|
 | `/shchatgames reload` | — | Relit la configuration, les messages et la liste de mots ; relance le planificateur avec le nouvel `interval`. Si `config.yml` ou `messages.yml` est invalide, rien n'est remplacé. | `shchatgames.admin.reload` |
-| `/shchatgames start [jeu]` | — | Lance un jeu tout de suite (`type`, `unreverse`, `solve`, `sequence`, `click`). Avec SHNetwork, seulement sur le serveur meneur. | `shchatgames.admin.start` |
+| `/shchatgames start [jeu]` | — | Lance un jeu tout de suite (`type`, `unreverse`, `solve`, `sequence`, `click`, `craft`). Avec SHNetwork, seulement sur le serveur meneur. | `shchatgames.admin.start` |
 | `/shchatgames import` | — | Avec SHNetwork : reprend les victoires de `wins.yml` dans la base du réseau. | `shchatgames.admin.import` |
 | `/shchatgames status` | — | Mode, jeu en cours, prochain lancement et joueurs comptés contre `min-players`. | `shchatgames.admin.status` |
 | `/shcgclick` | — | Commande interne déclenchée par le clic sur la case. | `shchatgames.play` |

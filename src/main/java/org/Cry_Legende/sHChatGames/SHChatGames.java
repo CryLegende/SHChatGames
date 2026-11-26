@@ -11,6 +11,7 @@ import org.Cry_Legende.sHChatGames.network.WinsDatabase;
 import org.Cry_Legende.sHChatGames.utils.ActionLog;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
@@ -23,8 +24,12 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -53,7 +58,14 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     // Non nul seulement avec SHNetwork : un seul jeu pour tout le réseau, victoires en base
     private NetworkGames net;
 
-    private static final Set<String> GAME_TYPES = new LinkedHashSet<>(List.of("type", "unreverse", "solve", "sequence", "click"));
+    private static final Set<String> GAME_TYPES = new LinkedHashSet<>(List.of("type", "unreverse", "solve", "sequence", "click", "craft"));
+
+    /** Objet à crafter : matériau attendu et nom affiché aux joueurs. */
+    private record CraftTarget(Material material, String name) {
+    }
+
+    // Objets du jeu « craft », relus à chaque rechargement
+    private volatile List<CraftTarget> craftTargets = List.of();
 
     /** Résultat d'une tentative de lancement. */
     private enum Start { STARTED, TOO_FEW_PLAYERS, NO_GAME_ENABLED, NOT_PLAYABLE, NOT_LEADER, BUSY, UNKNOWN_TYPE }
@@ -80,6 +92,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         config = getConfig();
         loadMessages();
         loadWords();
+        loadCraftTargets();
         loadWins();
         getServer().getPluginManager().registerEvents(this, this);
         PluginCommand cmd = getCommand("shchatgames");
@@ -293,6 +306,31 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
     }
 
+    /** Lit games.craft.items : un matériau inconnu ou qui n'est pas un objet est signalé en console et ignoré. */
+    private void loadCraftTargets() {
+        List<CraftTarget> targets = new ArrayList<>();
+        var section = config.getConfigurationSection("games.craft.items");
+        if (section != null) {
+            for (String key : section.getKeys(false)) {
+                Material material = Material.matchMaterial(key);
+                String name = section.getString(key, "");
+                if (material == null || !material.isItem() || material.isAir()) {
+                    getLogger().warning("games.craft.items : matériau inconnu « " + key + " », ignoré.");
+                } else if (name.isBlank()) {
+                    getLogger().warning("games.craft.items : « " + key + " » n'a pas de nom affiché, ignoré.");
+                } else {
+                    targets.add(new CraftTarget(material, name));
+                }
+            }
+        }
+        craftTargets = List.copyOf(targets);
+    }
+
+    /** Pour « clic » et « craft », la réponse est interne (jeton, matériau) : on affiche l'énoncé à la place. */
+    static boolean hidesAnswer(String type) {
+        return type.equals("click") || type.equals("craft");
+    }
+
     private void startRandomGame() {
         startGame(null, false);
     }
@@ -329,8 +367,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         if (timeoutTask != null) timeoutTask.cancel();
 
         // On crée une copie finale pour le scheduler
-        // Pour "click", la réponse est un jeton interne : on n'affiche jamais sa valeur.
-        final String finalAnswer = type.equals("click") ? content : answer;
+        // Pour "click" et "craft", la réponse est interne : on n'affiche jamais sa valeur.
+        final String finalAnswer = hidesAnswer(type) ? content : answer;
 
         timeoutTask = Bukkit.getScheduler().runTaskLater(this, () -> {
             // claimGame : si un joueur vient de gagner, le délai écoulé ne s'annonce pas en plus
@@ -418,6 +456,13 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
                 // Jeton aléatoire : impossible à deviner ou à taper à l'avance dans le chat.
                 answer = UUID.randomUUID().toString().substring(0, 8);
                 break;
+            case "craft":
+                List<CraftTarget> targets = craftTargets;
+                if (targets.isEmpty()) return null; // aucun objet valable dans games.craft.items
+                CraftTarget target = targets.get(random.nextInt(targets.size()));
+                content = target.name();
+                answer = target.material().name();
+                break;
             default:
                 return null;
         }
@@ -436,13 +481,60 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         final Game game = this.currentGame;
 
         // Si aucun jeu n'est en cours, ou si la réponse est fausse, on s'arrête.
-        // Le jeu "click" ne se gagne jamais par le chat : sa réponse est un jeton interne.
-        if (game == null || game.type.equals("click") || !e.getMessage().equalsIgnoreCase(game.answer)) {
+        // "click" et "craft" ne se gagnent jamais par le chat : leur réponse est interne (jeton, matériau).
+        if (game == null || hidesAnswer(game.type) || !e.getMessage().equalsIgnoreCase(game.answer)) {
             return;
         }
 
         if (!claimGame(game)) return; // Un autre joueur a déjà gagné.
         handleWin(e.getPlayer(), game);
+    }
+
+    /**
+     * Jeu « craft » : le premier joueur qui fabrique l'objet demandé gagne. Fil du joueur (monde ou région) :
+     * sans jeu de craft en cours, on sort avant de lire quoi que ce soit.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onCraft(CraftItemEvent e) {
+        String target = net != null ? net.craftTarget() : craftTarget(currentGame);
+        if (target == null || !(e.getWhoClicked() instanceof Player p)) return;
+        ItemStack result = e.getCurrentItem();
+        if (result == null || !result.getType().name().equals(target)) return;
+        // Seul l'objet ordinaire compte : un objet du même matériau personnalisé par un plugin (nom, modèle) non
+        if (result.hasItemMeta() || !craftHappens(e, result)) return;
+        if (net != null) {
+            net.onCraft(p, target);
+            return;
+        }
+        final Game game = this.currentGame;
+        if (!target.equals(craftTarget(game)) || !claimGame(game)) return;
+        handleWin(p, game);
+    }
+
+    /** Matériau attendu si {@code game} est un jeu de craft, null sinon. */
+    private static String craftTarget(Game game) {
+        return game != null && game.type.equals("craft") ? game.answer : null;
+    }
+
+    /**
+     * Vrai si ce clic sur la case du résultat fabrique vraiment l'objet. L'événement part aussi sur des clics que le
+     * jeu refuse ensuite sans rien fabriquer : curseur occupé par un autre objet, barre d'action occupée, inventaire plein.
+     */
+    private static boolean craftHappens(CraftItemEvent e, ItemStack result) {
+        return switch (e.getAction()) {
+            case PICKUP_ALL, PICKUP_HALF, PICKUP_SOME, PICKUP_ONE, HOTBAR_SWAP, DROP_ALL_SLOT, DROP_ONE_SLOT -> true;
+            case MOVE_TO_OTHER_INVENTORY -> hasRoom(e.getWhoClicked().getInventory(), result);
+            default -> false;
+        };
+    }
+
+    /** Place pour au moins un objet dans l'inventaire principal et la barre d'action (là où va un shift-clic). */
+    private static boolean hasRoom(PlayerInventory inventory, ItemStack item) {
+        for (ItemStack slot : inventory.getStorageContents()) {
+            if (slot == null || slot.getType().isAir()) return true;
+            if (slot.getAmount() < slot.getMaxStackSize() && slot.isSimilar(item)) return true;
+        }
+        return false;
     }
 
     /**
@@ -460,8 +552,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         double dt = (System.currentTimeMillis() - game.startTime) / 1000.0;
         String timeStr = String.format(Locale.ROOT, "%.2f", dt);
         int wins = incrementWins(player);
-        // Pour "click", game.answer est un jeton interne : on affiche le symbole à la place.
-        String shownAnswer = game.type.equals("click") ? game.content : game.answer;
+        // Pour "click" et "craft", game.answer est interne : on affiche l'énoncé (symbole, nom de l'objet) à la place.
+        String shownAnswer = hidesAnswer(game.type) ? game.content : game.answer;
         Map<String, String> vars = Map.of(
             "%PLAYER%", player,
             "%ANSWER%", shownAnswer,
@@ -683,6 +775,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         config = getConfig();
         loadMessages();
         loadWords();
+        loadCraftTargets();
         // Avec SHNetwork, seul le meneur planifie : le planificateur repart quand ce serveur est désigné
         if (net == null || net.isLeader()) {
             startScheduler();

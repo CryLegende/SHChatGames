@@ -67,9 +67,13 @@ final class NetworkGames implements Listener {
             return type.equals("click");
         }
 
-        /** Pour « clic », la réponse est un jeton interne : on affiche le symbole à la place. */
+        boolean isCraft() {
+            return type.equals("craft");
+        }
+
+        /** Pour « clic » et « craft », la réponse est interne (jeton, matériau) : on affiche l'énoncé à la place. */
         String shownAnswer() {
-            return isClick() ? content : answer;
+            return SHChatGames.hidesAnswer(type) ? content : answer;
         }
 
         static NetGame parse(JsonObject o) {
@@ -418,10 +422,25 @@ final class NetworkGames implements Listener {
     /** Fil du chat (asynchrone) : une bonne réponse part vers le meneur, qui tranche. */
     void onChat(Player player, String message) {
         NetGame game = shown;
-        if (game == null || game.isClick() || System.currentTimeMillis() > game.endsAt) {
+        if (game == null || SHChatGames.hidesAnswer(game.type) || System.currentTimeMillis() > game.endsAt) {
             return;
         }
         if (!message.equalsIgnoreCase(game.answer)) {
+            return;
+        }
+        attempt(game, player);
+    }
+
+    /** Matériau à crafter du jeu affiché ici, ou null s'il n'y a pas de jeu de craft en cours. */
+    String craftTarget() {
+        NetGame game = shown;
+        return game != null && game.isCraft() ? game.answer : null;
+    }
+
+    /** Fil du joueur : l'objet demandé vient d'être crafté ici, l'essai part vers le meneur, qui tranche. */
+    void onCraft(Player player, String material) {
+        NetGame game = shown;
+        if (game == null || !game.isCraft() || !game.answer.equals(material) || System.currentTimeMillis() > game.endsAt) {
             return;
         }
         attempt(game, player);

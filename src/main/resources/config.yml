@@ -3,7 +3,7 @@
 # ======================================================================== #
 #
 # Plugin : mini-jeux de chat automatiques (mot à taper, mot à l'envers,
-# calcul, suite, clic) avec récompenses. Avec SHNetwork, un seul jeu tourne pour
+# calcul, suite, clic, craft) avec récompenses. Avec SHNetwork, un seul jeu tourne pour
 # tous les serveurs Opale (voir la section 'reseau' en bas du fichier).
 #
 # Commandes :
@@ -11,7 +11,7 @@
 #                              le nouvel 'interval'. Si config.yml ou messages.yml est invalide, rien n'est remplacé
 #                              et le message donne le fichier et l'erreur. Demandent un redémarrage : reseau.actif,
 #                              reseau.canal, reseau.base-de-donnees.
-#   /shchatgames start [jeu]   Lance un jeu tout de suite (type, unreverse, solve, sequence, click),
+#   /shchatgames start [jeu]   Lance un jeu tout de suite (type, unreverse, solve, sequence, click, craft),
 #                              sans tenir compte de min-players. Avec SHNetwork, seulement sur le serveur meneur.
 #   /shchatgames import        Avec SHNetwork : copie les victoires de wins.yml dans la base du réseau,
 #                              sans toucher aux joueurs qui y ont déjà un total.
@@ -40,13 +40,14 @@ interval: "480-700"
 # Nombre minimal de joueurs connectés pour lancer un jeu (tout le réseau avec SHNetwork).
 min-players: 10
 
-# Jeux tirés au hasard : type, unreverse, solve, sequence, click.
+# Jeux tirés au hasard : type, unreverse, solve, sequence, click, craft.
 enabled_games:
   - type
   - unreverse
   - solve
   - sequence
   - click
+  - craft
 
 
 # Durée d'un jeu, en secondes, avant la fin sans gagnant.
@@ -167,6 +168,32 @@ games:
       - ""
     too_late:
       - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l» &cTrop tard !"
+
+  craft:
+    log_name: "Craft"
+    # Objets à crafter, un est tiré au hasard à chaque partie : à gauche le matériau Minecraft
+    # (liste : https://jd.papermc.io/paper/org/bukkit/Material.html), à droite le nom affiché (%GAME_CONTENT%, %ANSWER%).
+    # Seul l'objet ordinaire fait gagner : un objet du même matériau personnalisé par un plugin (nom, modèle) ne compte pas.
+    # Un matériau inconnu est signalé en console au démarrage et à /shchatgames reload, puis ignoré.
+    items:
+      CRAFTING_TABLE: "un Établi"
+      CHEST: "un Coffre"
+      FURNACE: "un Fourneau"
+    start:
+      - ""
+      - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l»"
+      - " &fLe premier qui craft &d&l%GAME_CONTENT% &fgagne !"
+      - ""
+    win:
+      - ""
+      - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l»"
+      - " &a%PLAYER%&f a crafté &b&l%ANSWER% &fen &d%TIME% &fsec !"
+      - ""
+    timeout:
+      - ""
+      - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l»"
+      - " &eTemps écoulé&f, personne n'a crafté &b%ANSWER% &f!"
+      - ""
 
 # Récompenses : un groupe est tiré au hasard à chaque victoire, ses commandes sont
 # exécutées par la console. %PLAYER% = gagnant.
