@@ -53,6 +53,13 @@ enabled_games:
 # Durée d'un jeu, en secondes, avant la fin sans gagnant.
 game_timeout_seconds: 60
 
+# Bonne réponse tapée juste après la victoire d'un autre joueur (type, unreverse, solve, sequence) : pendant
+# « seconds » secondes, ce joueur seul reçoit « message » (%PLAYER% = le gagnant). Liste vide : aucun message.
+late_answer:
+  seconds: 15
+  message:
+    - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l» &cTrop tard&7, &e%PLAYER% &7a trouvé avant vous."
+
 # Son joué à tous les joueurs au lancement d'un jeu (vide pour aucun son).
 game_start_sound: "BLOCK_NOTE_BLOCK_PLING"
 

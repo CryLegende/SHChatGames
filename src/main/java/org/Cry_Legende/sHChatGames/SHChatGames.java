@@ -483,10 +483,14 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         // Si aucun jeu n'est en cours, ou si la réponse est fausse, on s'arrête.
         // "click" et "craft" ne se gagnent jamais par le chat : leur réponse est interne (jeton, matériau).
         if (game == null || hidesAnswer(game.type) || !e.getMessage().equalsIgnoreCase(game.answer)) {
+            tellLate(e.getPlayer(), e.getMessage());
             return;
         }
 
-        if (!claimGame(game)) return; // Un autre joueur a déjà gagné.
+        if (!claimGame(game)) { // Un autre joueur a gagné au même instant.
+            tellLate(e.getPlayer(), e.getMessage());
+            return;
+        }
         handleWin(e.getPlayer(), game);
     }
 
@@ -547,8 +551,35 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         return true;
     }
 
+    /** Dernière victoire d'un jeu à réponse écrite : réponse, gagnant, moment. */
+    record Win(String answer, String winner, long at) {
+
+        /** Vrai si {@code message}, écrit par {@code player} à {@code now}, est cette réponse donnée trop tard. */
+        boolean isLateAnswer(String player, String message, long now, int seconds) {
+            return message.equalsIgnoreCase(answer) && !player.equals(winner) && now - at <= seconds * 1000L;
+        }
+    }
+
+    private volatile Win lastWin;
+
+    /** Bonne réponse d'un jeu que quelqu'un vient de gagner : le dit à ce joueur seul. */
+    private void tellLate(Player p, String message) {
+        Win last = lastWin;
+        if (last == null || !message.equalsIgnoreCase(last.answer())) return; // le cas courant : un message ordinaire
+        Bukkit.getScheduler().runTask(this, () -> {
+            // Lu ici, sur le fil principal : le gagnant d'une course au même instant l'a écrit avant
+            Win win = lastWin;
+            if (win == null || !p.isOnline() || !win.isLateAnswer(p.getName(), message, System.currentTimeMillis(),
+                    config.getInt("late_answer.seconds", 15))) return;
+            for (String line : config.getStringList("late_answer.message")) {
+                p.sendMessage(ChatColor.translateAlternateColorCodes('&', line.replace("%PLAYER%", win.winner())));
+            }
+        });
+    }
+
     private void handleWin(Player winner, Game game) {
         String player = winner.getName();
+        if (!hidesAnswer(game.type)) lastWin = new Win(game.answer, player, System.currentTimeMillis());
         double dt = (System.currentTimeMillis() - game.startTime) / 1000.0;
         String timeStr = String.format(Locale.ROOT, "%.2f", dt);
         int wins = incrementWins(player);
