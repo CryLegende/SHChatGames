@@ -85,6 +85,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private final Object winsFileLock = new Object();
     private long winsSeq;
     private long winsWrittenSeq;
+    // Meilleur temps de chaque joueur sur chaque jeu (sans le réseau)
+    private PersonalBests bests;
 
     @Override
     public void onEnable() {
@@ -94,6 +96,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         loadWords();
         loadCraftTargets();
         loadWins();
+        bests = new PersonalBests(this);
+        bests.load();
         getServer().getPluginManager().registerEvents(this, this);
         PluginCommand cmd = getCommand("shchatgames");
         if (cmd != null) cmd.setExecutor(this);
@@ -114,6 +118,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             net.disable();
         } else {
             saveWins();
+            if (bests != null) bests.saveNow();
         }
     }
 
@@ -580,9 +585,10 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private void handleWin(Player winner, Game game) {
         String player = winner.getName();
         if (!hidesAnswer(game.type)) lastWin = new Win(game.answer, player, System.currentTimeMillis());
-        double dt = (System.currentTimeMillis() - game.startTime) / 1000.0;
-        String timeStr = String.format(Locale.ROOT, "%.2f", dt);
+        long millis = Math.max(0L, System.currentTimeMillis() - game.startTime);
+        String timeStr = BestTime.seconds(millis);
         int wins = incrementWins(player);
+        BestTime best = recordsEnabled() ? bests.record(winner.getUniqueId(), game.type, millis) : null;
         // Pour "click" et "craft", game.answer est interne : on affiche l'énoncé (symbole, nom de l'objet) à la place.
         String shownAnswer = hidesAnswer(game.type) ? game.content : game.answer;
         Map<String, String> vars = Map.of(
@@ -594,7 +600,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         );
 
         Bukkit.getScheduler().runTask(this, () -> {
-            broadcast("games." + game.type + ".win", vars);
+            broadcastWin("games." + game.type + ".win", vars, winner.getUniqueId(), recordLines(best, game.type));
             playWinSounds(winner.getUniqueId());
             runRewards(winner, game.type);
         });
@@ -606,6 +612,55 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             for (var entry : vars.entrySet()) msg = msg.replace(entry.getKey(), entry.getValue());
             Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', msg));
         }
+    }
+
+    /** Vrai si le gagnant voit son temps et son meilleur temps (section record de config.yml). */
+    boolean recordsEnabled() {
+        return config.getBoolean("record.actif", true);
+    }
+
+    /**
+     * Lignes du temps personnel pour le gagnant : record.premier, record.nouveau ou record.normal de config.yml.
+     * Liste vide si {@code best} est null (fonction coupée, base injoignable).
+     */
+    List<String> recordLines(BestTime best, String type) {
+        if (best == null) return List.of();
+        String game = config.getString("games." + type + ".log_name", type);
+        List<String> lines = new ArrayList<>();
+        for (String line : config.getStringList("record." + best.messageKey())) {
+            lines.add(line.replace("%TIME%", BestTime.seconds(best.millis()))
+                .replace("%BEST%", BestTime.seconds(best.best()))
+                .replace("%OLD%", BestTime.seconds(Math.max(0L, best.before())))
+                .replace("%ECART%", best.gap())
+                .replace("%GAME%", game));
+        }
+        return lines;
+    }
+
+    /**
+     * Annonce de victoire : la même pour tous, et pour le gagnant, s'il est sur ce serveur, avec ses lignes de temps
+     * personnel juste après la dernière ligne non vide de l'annonce.
+     */
+    void broadcastWin(String path, Map<String, String> vars, UUID winner, List<String> extra) {
+        if (extra.isEmpty() || Bukkit.getPlayer(winner) == null) {
+            broadcast(path, vars);
+            return;
+        }
+        List<String> lines = new ArrayList<>();
+        for (String line : config.getStringList(path)) {
+            String msg = line;
+            for (var entry : vars.entrySet()) msg = msg.replace(entry.getKey(), entry.getValue());
+            lines.add(ChatColor.translateAlternateColorCodes('&', msg));
+        }
+        int at = lines.size();
+        while (at > 0 && ChatColor.stripColor(lines.get(at - 1)).isBlank()) at--;
+        List<String> personal = new ArrayList<>(lines.subList(0, at));
+        for (String line : extra) personal.add(ChatColor.translateAlternateColorCodes('&', line));
+        personal.addAll(lines.subList(at, lines.size()));
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            for (String line : p.getUniqueId().equals(winner) ? personal : lines) p.sendMessage(line);
+        }
+        for (String line : lines) Bukkit.getConsoleSender().sendMessage(line);
     }
 
     /**

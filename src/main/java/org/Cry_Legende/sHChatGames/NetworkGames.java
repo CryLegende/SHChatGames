@@ -132,6 +132,11 @@ final class NetworkGames implements Listener {
             } catch (SQLException e) {
                 warnDb("Table des victoires inaccessible", e);
             }
+            try {
+                db.createRecordsTable();
+            } catch (SQLException e) {
+                warnDb("Table des meilleurs temps inaccessible", e);
+            }
         });
         for (Player p : Bukkit.getOnlinePlayers()) {
             refresh(p.getUniqueId());
@@ -270,7 +275,8 @@ final class NetworkGames implements Listener {
      * sans jamais priver le joueur de sa récompense.
      */
     private void conclude(NetGame game, UUID winner, String name, long at) {
-        String time = String.format(Locale.ROOT, "%.2f", Math.max(0L, at - game.startedAt) / 1000.0);
+        long millis = Math.max(0L, at - game.startedAt);
+        String time = BestTime.seconds(millis);
         SHChatGames.Reward reward = plugin.pickReward();
         runAsync(() -> {
             int total = -1;
@@ -278,6 +284,15 @@ final class NetworkGames implements Listener {
                 total = db.increment(winner, name);
             } catch (SQLException | RuntimeException e) {
                 warnDb("Victoire de " + name + " non comptée", e);
+            }
+            // -2 : temps personnel inconnu (fonction coupée ou base injoignable), rien n'est montré au gagnant
+            long before = -2L;
+            if (plugin.recordsEnabled()) {
+                try {
+                    before = db.recordBest(winner, game.type, millis);
+                } catch (SQLException | RuntimeException e) {
+                    warnDb("Temps de " + name + " non compté", e);
+                }
             }
 
             JsonObject message = new JsonObject();
@@ -290,6 +305,8 @@ final class NetworkGames implements Listener {
             message.addProperty("name", name);
             message.addProperty("time", time);
             message.addProperty("wins", total);
+            message.addProperty("millis", millis);
+            message.addProperty("before", before);
             bus.publish(channel, message);
 
             if (reward == null) {
@@ -379,13 +396,16 @@ final class NetworkGames implements Listener {
             winsCache.put(winner, new CachedWins(total, System.currentTimeMillis()));
         }
 
-        plugin.broadcast("games." + type + ".win", Map.of(
+        long millis = number(o, "millis", -1L);
+        long before = number(o, "before", -2L);
+        BestTime best = millis >= 0 && before >= -1 ? new BestTime(millis, before) : null;
+        plugin.broadcastWin("games." + type + ".win", Map.of(
             "%PLAYER%", name,
             "%ANSWER%", answer,
             "%GAME_CONTENT%", content,
             "%TIME%", time,
             "%WINS%", total >= 0 ? String.valueOf(total) : "?"
-        ));
+        ), winner, plugin.recordLines(best, type));
         plugin.playWinSounds(winner);
 
         if (here && game.isClick()) {

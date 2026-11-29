@@ -21,6 +21,7 @@ import java.util.UUID;
 public final class WinsDatabase {
 
     private static final String TABLE = "chatgames_wins";
+    private static final String RECORDS = "chatgames_records";
 
     private final HikariDataSource pool;
 
@@ -56,6 +57,51 @@ public final class WinsDatabase {
                 + "wins INT NOT NULL DEFAULT 0, "
                 + "PRIMARY KEY (uuid)"
                 + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+        }
+    }
+
+    /** Crée la table des meilleurs temps si elle manque (même règle que la table des victoires). */
+    public void createRecordsTable() throws SQLException {
+        try (Connection c = pool.getConnection(); Statement st = c.createStatement()) {
+            try (ResultSet rs = st.executeQuery("SELECT 1 FROM " + RECORDS + " LIMIT 1")) {
+                return;
+            } catch (SQLException missing) {
+                // la table n'existe pas encore : création ci-dessous
+            }
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS " + RECORDS + " ("
+                + "uuid CHAR(36) NOT NULL, "
+                + "type VARCHAR(16) NOT NULL, "
+                + "best_ms BIGINT NOT NULL, "
+                + "PRIMARY KEY (uuid, type)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+        }
+    }
+
+    /**
+     * Compte un temps de victoire : le meilleur temps du joueur sur ce jeu devient le plus petit des deux.
+     *
+     * @return meilleur temps d'avant cette victoire, -1 si c'est la première
+     */
+    public long recordBest(UUID uuid, String type, long millis) throws SQLException {
+        try (Connection c = pool.getConnection()) {
+            long before = -1L;
+            try (PreparedStatement ps = c.prepareStatement("SELECT best_ms FROM " + RECORDS + " WHERE uuid = ? AND type = ?")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, type);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) before = rs.getLong(1);
+                }
+            }
+            if (before < 0 || millis < before) {
+                try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + RECORDS + " (uuid, type, best_ms) VALUES (?, ?, ?) "
+                    + "ON DUPLICATE KEY UPDATE best_ms = LEAST(best_ms, VALUES(best_ms))")) {
+                    ps.setString(1, uuid.toString());
+                    ps.setString(2, type);
+                    ps.setLong(3, millis);
+                    ps.executeUpdate();
+                }
+            }
+            return before;
         }
     }
 

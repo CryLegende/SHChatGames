@@ -29,6 +29,8 @@
 #
 # Placeholder : %shchatgames_wins% = nombre de victoires du joueur (celles de tout le réseau avec SHNetwork).
 #
+# Après chaque victoire, le gagnant seul voit son temps et son meilleur temps sur ce jeu (section 'record').
+#
 # Les messages des commandes sont dans 'messages.yml'.
 #
 # ======================================================================== #
@@ -59,6 +61,23 @@ late_answer:
   seconds: 15
   message:
     - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l» &cTrop tard&7, &e%PLAYER% &7a trouvé avant vous."
+
+# Temps personnel : après une victoire, le gagnant seul voit son temps et son meilleur temps sur ce jeu (aucun
+# classement). Les lignes s'ajoutent, pour lui seul, juste après l'annonce de victoire. Variables : %TIME% = temps de
+# cette victoire, %BEST% = meilleur temps sur ce jeu, %OLD% = meilleur temps d'avant, %ECART% = écart avec le
+# meilleur temps, %GAME% = log_name du jeu. Liste vide : aucune ligne. Meilleurs temps gardés dans records.yml
+# (avec SHNetwork : table chatgames_records de la base du réseau).
+record:
+  actif: true
+  # Première victoire sur ce jeu.
+  premier:
+    - " &7Premier temps en &f%GAME% &7: &d%TIME% &7sec. À vous de le battre !"
+  # Meilleur temps battu.
+  nouveau:
+    - " &6&lNouveau record ! &7%GAME% en &d%TIME% &7sec &8(&7ancien : &d%OLD% &7sec&8)"
+  # Victoire sans battre le meilleur temps.
+  normal:
+    - " &7Votre temps : &d%TIME% &7sec &8· &7record : &d%BEST% &7sec &8(&7à &d%ECART% &7sec&8)"
 
 # Son joué à tous les joueurs au lancement d'un jeu, avec son volume et sa hauteur (vide ou none : aucun son).
 game_start_sound: "BLOCK_NOTE_BLOCK_BELL"
