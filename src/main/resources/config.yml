@@ -71,13 +71,13 @@ record:
   actif: true
   # Première victoire sur ce jeu.
   premier:
-    - " &7Premier temps en &f%GAME% &7: &d%TIME% &7sec. À vous de le battre !"
+    - " &7Premier temps en &f%GAME%&7, &d%TIME% &7sec. À vous de le battre !"
   # Meilleur temps battu.
   nouveau:
-    - " &6&lNouveau record ! &7%GAME% en &d%TIME% &7sec &8(&7ancien : &d%OLD% &7sec&8)"
+    - " &6&lNouveau record ! &7%GAME% en &d%TIME% &7sec &8(&7avant &d%OLD% &7sec&8)"
   # Victoire sans battre le meilleur temps.
   normal:
-    - " &7Votre temps : &d%TIME% &7sec &8· &7record : &d%BEST% &7sec &8(&7à &d%ECART% &7sec&8)"
+    - " &7Vous avez mis &d%TIME% &7sec, votre record est &d%BEST% &7sec &8(&7à &d%ECART% &7sec&8)"
 
 # Son joué à tous les joueurs au lancement d'un jeu, avec son volume et sa hauteur (vide ou none : aucun son).
 game_start_sound: "BLOCK_NOTE_BLOCK_BELL"
