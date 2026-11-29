@@ -351,7 +351,7 @@ final class NetworkGames implements Listener {
         } else {
             plugin.broadcast("games." + game.type + ".start", Map.of("%GAME_CONTENT%", game.content));
         }
-        plugin.playSound(plugin.config().getString("game_start_sound", ""));
+        plugin.playSoundAll("game_start_sound");
     }
 
     private void onWin(JsonObject o) {
@@ -386,7 +386,7 @@ final class NetworkGames implements Listener {
             "%TIME%", time,
             "%WINS%", total >= 0 ? String.valueOf(total) : "?"
         ));
-        plugin.playSound(plugin.config().getString("game_win_sound", ""));
+        plugin.playWinSounds(winner);
 
         if (here && game.isClick()) {
             for (UUID uuid : game.clicked) {

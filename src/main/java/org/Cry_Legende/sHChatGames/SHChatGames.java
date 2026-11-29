@@ -385,7 +385,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         } else {
             broadcast("games." + type + ".start", Map.of("%GAME_CONTENT%", content));
         }
-        playSound(config.getString("game_start_sound", ""));
+        playSoundAll("game_start_sound");
         return Start.STARTED;
     }
 
@@ -595,7 +595,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
         Bukkit.getScheduler().runTask(this, () -> {
             broadcast("games." + game.type + ".win", vars);
-            playSound(config.getString("game_win_sound", ""));
+            playWinSounds(winner.getUniqueId());
             runRewards(winner, game.type);
         });
     }
@@ -670,16 +670,32 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
     }
 
-    void playSound(String soundName) {
-        if (soundName == null || soundName.isBlank()) return;
-        Sound sound = sound(soundName);
+    /** Joue à tous les joueurs de ce serveur le son de la clé {@code key}. */
+    void playSoundAll(String key) {
+        for (Player p : Bukkit.getOnlinePlayers()) playSound(p, key);
+    }
+
+    /**
+     * Fin d'un jeu gagné : le gagnant, s'il est sur ce serveur, entend game_win_sound ; les autres joueurs
+     * entendent game_win_others_sound (vide par défaut : un jeu du chat revient trop souvent pour sonner chez tous).
+     */
+    void playWinSounds(UUID winner) {
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            playSound(p, p.getUniqueId().equals(winner) ? "game_win_sound" : "game_win_others_sound");
+        }
+    }
+
+    /** Son de la clé {@code key} de config.yml, avec {@code key}_volume et {@code key}_pitch ; vide ou none = aucun son. */
+    void playSound(Player p, String key) {
+        Sound sound = sound(config.getString(key, ""));
         if (sound == null) return;
-        for (Player p : Bukkit.getOnlinePlayers()) p.playSound(p.getLocation(), sound, 1f, 1f);
+        p.playSound(p.getLocation(), sound,
+            (float) config.getDouble(key + "_volume", 1.0), (float) config.getDouble(key + "_pitch", 1.0));
     }
 
     /** Son lu en config : ancien nom (ENTITY_PLAYER_LEVELUP) ou clé (minecraft:entity.player.levelup). */
     static Sound sound(String raw) {
-        if (raw == null || raw.isBlank()) return null;
+        if (raw == null || raw.isBlank() || raw.trim().equalsIgnoreCase("none")) return null;
         String s = raw.trim();
         if (s.indexOf(':') >= 0 || s.indexOf('.') >= 0) {
             NamespacedKey key = NamespacedKey.fromString(s.toLowerCase(Locale.ROOT));

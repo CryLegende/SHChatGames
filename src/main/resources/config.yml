@@ -60,11 +60,20 @@ late_answer:
   message:
     - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l» &cTrop tard&7, &e%PLAYER% &7a trouvé avant vous."
 
-# Son joué à tous les joueurs au lancement d'un jeu (vide pour aucun son).
-game_start_sound: "BLOCK_NOTE_BLOCK_PLING"
+# Son joué à tous les joueurs au lancement d'un jeu, avec son volume et sa hauteur (vide ou none : aucun son).
+game_start_sound: "BLOCK_NOTE_BLOCK_BELL"
+game_start_sound_volume: 1.0
+game_start_sound_pitch: 1.0
 
-# Son joué à tous les joueurs quand un joueur gagne (vide pour aucun son).
+# Son joué au gagnant seul quand il remporte le jeu, avec son volume et sa hauteur (vide ou none : aucun son).
 game_win_sound: "ENTITY_PLAYER_LEVELUP"
+game_win_sound_volume: 0.5
+game_win_sound_pitch: 1.0
+
+# Son joué aux autres joueurs quand quelqu'un gagne, avec son volume et sa hauteur (vide : aucun son, le jeu revient souvent).
+game_win_others_sound: ""
+game_win_others_sound_volume: 0.6
+game_win_others_sound_pitch: 1.0
 
 # Fichier SHLogs où sont écrits les gagnants.
 log_file: "gagnants"
