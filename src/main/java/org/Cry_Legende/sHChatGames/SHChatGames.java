@@ -90,6 +90,10 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     @Override
     public void onEnable() {
+        // Chargement à chaud (PlugMan) : les permissions de plugin.yml ne sont pas enregistrées, shcgclick serait refusé
+        for (org.bukkit.permissions.Permission p : getPluginMeta().getPermissions()) {
+            if (getServer().getPluginManager().getPermission(p.getName()) == null) getServer().getPluginManager().addPermission(p);
+        }
         saveDefaultConfig();
         config = getConfig();
         loadMessages();
