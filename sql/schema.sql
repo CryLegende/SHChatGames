@@ -13,5 +13,13 @@ CREATE TABLE IF NOT EXISTS bo_net.chatgames_wins (
     PRIMARY KEY (uuid)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+CREATE TABLE IF NOT EXISTS bo_net.chatgames_records (
+    uuid     CHAR(36)    NOT NULL,               -- uuid « hors ligne » du joueur
+    type     VARCHAR(16) NOT NULL,               -- jeu : type, unreverse, solve, sequence, click, craft
+    best_ms  BIGINT      NOT NULL,               -- meilleur temps de victoire, en millisecondes
+    PRIMARY KEY (uuid, type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
 CREATE USER IF NOT EXISTS 'shchatgames'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME';
 GRANT SELECT, INSERT, UPDATE ON bo_net.chatgames_wins TO 'shchatgames'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON bo_net.chatgames_records TO 'shchatgames'@'127.0.0.1';

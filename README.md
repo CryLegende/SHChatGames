@@ -52,6 +52,10 @@ Avec SHNetwork, les victoires sont dans la table `chatgames_wins (uuid, name, wi
 
 `wins.yml` n'est plus écrit dans ce mode. `/shchatgames import` en reprend les totaux dans la base (une fois, sur un serveur, avant les premiers jeux) : un joueur qui a déjà une ligne n'est pas modifié, donc la commande peut être relancée sans rien compter deux fois.
 
+### Temps personnel
+
+Après une victoire, le gagnant seul reçoit, juste après l'annonce, une ligne de la section `record` de `config.yml` : `premier` (première victoire sur ce jeu), `nouveau` (meilleur temps battu, avec l'ancien) ou `normal` (son temps, son record et l'écart). Aucun classement n'est affiché. Les meilleurs temps sont dans `records.yml` (uuid, jeu, millisecondes) ; avec SHNetwork, dans la table `chatgames_records (uuid, type, best_ms)`, calculés par le meneur et envoyés avec l'annonce de victoire. Si la base ne répond pas, la ligne n'est simplement pas envoyée.
+
 ### Installation
 
 1. Base : `mysql -u root < sql/schema.sql` (crée `bo_net.chatgames_wins` et l'utilisateur `shchatgames` avec les seuls droits SELECT, INSERT, UPDATE). Remplacer `CHANGE_ME` par le mot de passe.
