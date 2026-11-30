@@ -3,9 +3,10 @@ version: '${project.version}'
 main: org.Cry_Legende.sHChatGames.SHChatGames
 api-version: '1.20'
 author: Cry_Legende
+description: Mini-jeux de chat automatiques (mot à taper, mot à l'envers, calcul, suite, clic, craft) avec récompenses.
 depend:
   - PlaceholderAPI
-# SHNetwork est facultatif : sans lui, chaque serveur lance ses propres jeux comme avant.
+# SHNetwork est facultatif : sans lui, chaque serveur lance ses propres jeux.
 softdepend:
   - SHLogs
   - SHNetwork
