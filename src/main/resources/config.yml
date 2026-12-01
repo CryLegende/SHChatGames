@@ -142,6 +142,10 @@ games:
 
   solve:
     log_name: "Calcul"
+    # Addition et soustraction : deux nombres tirés de 1 à ce nombre
+    max_number: 99
+    # Multiplication : deux nombres tirés de 1 à ce nombre
+    max_factor: 12
     start:
       - ""
       - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l»"
@@ -160,6 +164,13 @@ games:
   
   sequence:
     log_name: "Suite logique"
+    # Premier nombre de la suite : tiré de 1 à ce nombre
+    max_start: 10
+    # Suite qui s'additionne : écart entre deux nombres tiré de min_step à max_step (l'autre suite double à chaque fois)
+    min_step: 2
+    max_step: 6
+    # Nombres montrés avant le « ? »
+    shown_terms: 4
     start:
       - ""
       - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l»"

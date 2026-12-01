@@ -12,8 +12,6 @@ import org.Cry_Legende.sHChatGames.utils.ActionLog;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -58,6 +56,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     // Non nul seulement avec SHNetwork : un seul jeu pour tout le réseau, victoires en base
     private NetworkGames net;
 
+    /** Sections de contenu de config.yml : les exemples du jar n'y sont jamais ajoutés. */
+    private static final String[] CONFIG_CONTENT = {"games.craft.items", "rewards", "reward_log_names"};
+
     private static final Set<String> GAME_TYPES = new LinkedHashSet<>(List.of("type", "unreverse", "solve", "sequence", "click", "craft"));
 
     /** Objet à crafter : matériau attendu et nom affiché aux joueurs. */
@@ -94,9 +95,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         for (org.bukkit.permissions.Permission p : getPluginMeta().getPermissions()) {
             if (getServer().getPluginManager().getPermission(p.getName()) == null) getServer().getPluginManager().addPermission(p);
         }
-        saveDefaultConfig();
-        config = getConfig();
-        loadMessages();
+        config = loadOrJar("config.yml", CONFIG_CONTENT);
+        messages = loadOrJar("messages.yml");
+        checkSounds();
         loadWords();
         loadCraftTargets();
         loadWins();
@@ -171,22 +172,35 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         return config;
     }
 
-    private void loadMessages() {
-        File file = new File(getDataFolder(), "messages.yml");
-        if (!file.exists()) saveResource("messages.yml", false);
-        messages = YamlConfiguration.loadConfiguration(file);
-        // Un messages.yml plus ancien n'a pas les textes ajoutés depuis : ils viennent du fichier du jar
-        try (InputStream in = getResource("messages.yml")) {
-            if (in != null) {
-                messages.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8)));
+    /**
+     * Fichier du dossier du plugin, complété des options nouvelles du jar ({@link FichierConfig}). Illisible au
+     * démarrage : les valeurs du jar servent jusqu'au prochain reload.
+     */
+    private FileConfiguration loadOrJar(String name, String... content) {
+        try {
+            return FichierConfig.charger(this, name, content);
+        } catch (IOException | InvalidConfigurationException e) {
+            getLogger().warning(name + " illisible, valeurs du jar utilisées : " + e.getMessage());
+            YamlConfiguration jar = new YamlConfiguration();
+            try (InputStream in = getResource(name)) {
+                if (in != null) {
+                    jar = YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8));
+                }
+            } catch (IOException ignored) {
+                // pas de copie dans le jar : configuration vide
             }
-        } catch (IOException e) {
-            getLogger().warning("Impossible de lire messages.yml du jar: " + e.getMessage());
+            return jar;
         }
     }
 
-    private String message(String key, String def) {
-        return ChatColor.translateAlternateColorCodes('&', messages.getString(key, def));
+    /** Signale dans la console un son de config.yml inconnu (faute de frappe, son renommé par Minecraft). */
+    private void checkSounds() {
+        for (String key : new String[] {"game_start_sound", "game_win_sound", "game_win_others_sound"}) {
+            String raw = config.getString(key, "");
+            if (!raw.isBlank() && !raw.trim().equalsIgnoreCase("none")) {
+                NomsJeu.son(raw, getLogger(), "config.yml (" + key + ")");
+            }
+        }
     }
 
     /** Texte de messages.yml (ou, à défaut, celui du jar). */
@@ -419,8 +433,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
                 answer = w;
                 break;
             case "solve":
-                int a = random.nextInt(99) + 1;
-                int b = random.nextInt(99) + 1;
+                int maxNumber = Math.max(1, config.getInt("games.solve.max_number"));
+                int a = random.nextInt(maxNumber) + 1;
+                int b = random.nextInt(maxNumber) + 1;
                 char op;
                 int res;
                 int pick = random.nextInt(3);
@@ -437,21 +452,25 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
                     res = a - b;
                 } else {
                     op = 'x';
-                    a = random.nextInt(12) + 1;
-                    b = random.nextInt(12) + 1;
+                    int maxFactor = Math.max(1, config.getInt("games.solve.max_factor"));
+                    a = random.nextInt(maxFactor) + 1;
+                    b = random.nextInt(maxFactor) + 1;
                     res = a * b;
                 }
                 content = a + " " + op + " " + b;
                 answer = String.valueOf(res);
                 break;
             case "sequence":
-                int startNum = random.nextInt(10) + 1;
-                int step = random.nextInt(5) + 2;
+                int startNum = random.nextInt(Math.max(1, config.getInt("games.sequence.max_start"))) + 1;
+                int minStep = Math.max(1, config.getInt("games.sequence.min_step"));
+                int maxStep = Math.max(minStep, config.getInt("games.sequence.max_step"));
+                int step = random.nextInt(maxStep - minStep + 1) + minStep;
+                int terms = Math.max(1, config.getInt("games.sequence.shown_terms"));
                 int seqType = random.nextInt(2); // 0 = addition, 1 = multiplication
                 StringBuilder sb = new StringBuilder();
                 int current = startNum;
 
-                for (int i = 0; i < 4; i++) {
+                for (int i = 0; i < terms; i++) {
                     sb.append(current).append(", ");
                     if (seqType == 0) current += step;
                     else current *= 2; // On reste sur x2 pour éviter des nombres trop grands
@@ -755,16 +774,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     /** Son lu en config : ancien nom (ENTITY_PLAYER_LEVELUP) ou clé (minecraft:entity.player.levelup). */
     static Sound sound(String raw) {
         if (raw == null || raw.isBlank() || raw.trim().equalsIgnoreCase("none")) return null;
-        String s = raw.trim();
-        if (s.indexOf(':') >= 0 || s.indexOf('.') >= 0) {
-            NamespacedKey key = NamespacedKey.fromString(s.toLowerCase(Locale.ROOT));
-            return key == null ? null : Registry.SOUND_EVENT.get(key);
-        }
-        try {
-            return (Sound) Sound.class.getField(s.toUpperCase(Locale.ROOT)).get(null);
-        } catch (ReflectiveOperationException | ClassCastException e) {
-            return null;
-        }
+        // Sans journal : un son inconnu est signalé une fois au chargement (checkSounds), pas à chaque joueur
+        return NomsJeu.son(raw, null, null);
     }
 
     /** Tire au hasard un groupe de récompenses ; null s'il n'y en a aucun. */
@@ -831,8 +842,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
         List<String> usable = usableSubcommands(s);
         if (usable.isEmpty()) {
-            s.sendMessage(message("no_permission",
-                "&7&l« &c&lSH &8&l» &7Vous n'avez pas la &cpermission&7 d'utiliser cette commande."));
+            s.sendMessage(message("no_permission"));
             return true;
         }
         String sub = a.length > 0 ? a[0].toLowerCase(Locale.ROOT) : "";
@@ -849,20 +859,13 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         return true;
     }
 
-    /** Fichier invalide et cause, ou null si config.yml, messages.yml et la liste de mots existent et se lisent. */
-    private String checkFiles() {
-        for (String name : new String[] {"config.yml", "messages.yml"}) {
-            File file = new File(getDataFolder(), name);
-            if (!file.exists()) continue;
-            try {
-                new YamlConfiguration().load(file);
-            } catch (IOException | InvalidConfigurationException e) {
-                Throwable cause = e.getCause() != null ? e.getCause() : e;
-                String text = String.valueOf(cause.getMessage()).replaceAll("\\s+", " ").trim();
-                return name + "|" + (text.length() > 200 ? text.substring(0, 200) + "..." : text);
-            }
-        }
-        return null;
+    /** Cause d'une erreur de lecture, sur une ligne, sans le nom du fichier ajouté par FichierConfig. */
+    private static String readError(Exception e) {
+        Throwable read = e instanceof InvalidConfigurationException && e.getCause() instanceof InvalidConfigurationException
+            ? e.getCause() : e;
+        Throwable cause = read.getCause() != null ? read.getCause() : read;
+        String text = String.valueOf(cause.getMessage()).replaceAll("\\s+", " ").trim();
+        return text.length() > 200 ? text.substring(0, 200) + "..." : text;
     }
 
     /**
@@ -870,24 +873,29 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
      * n'est remplacé. Le planificateur repart avec le nouvel intervalle ; la liste de mots est relue.
      */
     private void commandReload(CommandSender s) {
-        String error = checkFiles();
-        if (error != null) {
-            String[] parts = error.split("\\|", 2);
-            getLogger().warning("Rechargement refusé, configuration précédente gardée (" + parts[0] + " : " + parts[1] + ").");
-            s.sendMessage(message("reload_error").replace("%FILE%", parts[0]).replace("%ERROR%", parts[1]));
+        FileConfiguration newConfig;
+        FileConfiguration newMessages;
+        String file = "config.yml";
+        try {
+            newConfig = FichierConfig.charger(this, file, CONFIG_CONTENT);
+            file = "messages.yml";
+            newMessages = FichierConfig.charger(this, file);
+        } catch (IOException | InvalidConfigurationException e) {
+            String error = readError(e);
+            getLogger().warning("Rechargement refusé, configuration précédente gardée (" + file + " : " + error + ").");
+            s.sendMessage(message("reload_error").replace("%FILE%", file).replace("%ERROR%", error));
             return;
         }
-        reloadConfig();
-        config = getConfig();
-        loadMessages();
+        config = newConfig;
+        messages = newMessages;
+        checkSounds();
         loadWords();
         loadCraftTargets();
         // Avec SHNetwork, seul le meneur planifie : le planificateur repart quand ce serveur est désigné
         if (net == null || net.isLeader()) {
             startScheduler();
         }
-        s.sendMessage(message("reload_success",
-            "&7&l« &a&lSH &8&l» &7Configuration &arechargée&7 avec succès !"));
+        s.sendMessage(message("reload_success"));
     }
 
     /** /shchatgames status : jeu en cours, prochain lancement, joueurs comptés contre min-players. */
@@ -1004,12 +1012,12 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
         @Override
         public String getAuthor() {
-            return plugin.getDescription().getAuthors().get(0);
+            return plugin.getPluginMeta().getAuthors().get(0);
         }
 
         @Override
         public String getVersion() {
-            return plugin.getDescription().getVersion();
+            return plugin.getPluginMeta().getVersion();
         }
 
         @Override
