@@ -1,7 +1,7 @@
 name: SHChatGames
 version: '${project.version}'
 main: org.Cry_Legende.sHChatGames.SHChatGames
-api-version: '1.20'
+api-version: '1.21'
 author: Cry_Legende
 description: Mini-jeux de chat automatiques (mot à taper, mot à l'envers, calcul, suite, clic, craft) avec récompenses.
 depend:
