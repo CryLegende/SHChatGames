@@ -5,9 +5,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import org.Cry_Legende.sHChatGames.network.NetBus;
-import org.Cry_Legende.sHChatGames.network.ShNetworkBus;
-import org.Cry_Legende.sHChatGames.network.WinsDatabase;
 import org.Cry_Legende.sHChatGames.utils.ActionLog;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -39,7 +36,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
-import java.util.logging.Level;
 
 public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     // Lue aussi par le fil du bus et les fils asynchrones : remplacée en entier à chaque rechargement
@@ -53,8 +49,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private BukkitTask scheduleTask;
     // Heure (ms) du prochain lancement prévu par ce serveur, 0 s'il n'en planifie pas
     private volatile long nextGameAt;
-    // Non nul seulement avec SHNetwork : un seul jeu pour tout le réseau, victoires en base
-    private NetworkGames net;
 
     /** Sections de contenu de config.yml : les exemples du jar n'y sont jamais ajoutés. */
     private static final String[] CONFIG_CONTENT = {"games.craft.items", "rewards", "reward_log_names"};
@@ -69,7 +63,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private volatile List<CraftTarget> craftTargets = List.of();
 
     /** Résultat d'une tentative de lancement. */
-    private enum Start { STARTED, TOO_FEW_PLAYERS, NO_GAME_ENABLED, NOT_PLAYABLE, NOT_LEADER, BUSY, UNKNOWN_TYPE }
+    private enum Start { STARTED, TOO_FEW_PLAYERS, NO_GAME_ENABLED, NOT_PLAYABLE, BUSY, UNKNOWN_TYPE }
 
     /** Énoncé d'un jeu : ce qui est affiché et ce qui est attendu. */
     private record Puzzle(String type, String content, String answer) {
@@ -86,7 +80,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private final Object winsFileLock = new Object();
     private long winsSeq;
     private long winsWrittenSeq;
-    // Meilleur temps de chaque joueur sur chaque jeu (sans le réseau)
+    // Meilleur temps de chaque joueur sur chaque jeu
     private PersonalBests bests;
 
     @Override
@@ -111,55 +105,22 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new ShChatGamesExpansion(this).register();
         }
-        enableNetwork();
-        // Avec SHNetwork, seul le meneur planifie les jeux : le planificateur démarre quand il est désigné
-        if (net == null) scheduleNext();
+        scheduleNext();
     }
 
     @Override
     public void onDisable() {
         if (timeoutTask != null) timeoutTask.cancel();
-        if (net != null) {
-            net.disable();
-        } else {
-            saveWins();
-            if (bests != null) bests.saveNow();
-        }
+        saveWins();
+        if (bests != null) bests.saveNow();
     }
 
-    /**
-     * Passe en mode réseau si SHNetwork est installé et 'reseau.actif' est vrai. Les classes qui touchent à SHNetwork
-     * ne sont résolues qu'ici : sans lui, rien n'est chargé et le plugin garde son fonctionnement d'origine.
-     */
-    private void enableNetwork() {
-        if (!config.getBoolean("reseau.actif", true)) return;
-        if (!Bukkit.getPluginManager().isPluginEnabled("SHNetwork")) return;
-        WinsDatabase db = null;
-        try {
-            NetBus bus = ShNetworkBus.open();
-            db = new WinsDatabase(
-                config.getString("reseau.base-de-donnees.url"),
-                config.getString("reseau.base-de-donnees.utilisateur"),
-                config.getString("reseau.base-de-donnees.mot-de-passe"),
-                Math.max(250, config.getInt("reseau.base-de-donnees.delai-ms", 3000)));
-            NetworkGames games = new NetworkGames(this, bus, db, config.getString("reseau.canal", "chatgames"));
-            net = games;
-            games.enable();
-            getLogger().info("SHNetwork détecté : un seul jeu du chat pour tout le réseau, victoires en base.");
-        } catch (RuntimeException | LinkageError e) {
-            net = null;
-            if (db != null) db.close();
-            getLogger().log(Level.SEVERE, "SHNetwork présent mais inutilisable, jeux locaux à ce serveur : " + e);
-        }
-    }
-
-    /** Appelé par le meneur quand il est désigné : le planificateur repart d'un délai neuf. */
+    /** Le planificateur repart d'un délai neuf. */
     void startScheduler() {
         stopScheduler();
         scheduleNext();
     }
 
-    /** Appelé quand ce serveur n'est plus meneur. */
     void stopScheduler() {
         if (scheduleTask != null) {
             scheduleTask.cancel();
@@ -268,9 +229,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
     }
 
-    /** Victoires d'un joueur connecté : celles du réseau (base) avec SHNetwork, wins.yml sinon. */
+    /** Victoires d'un joueur connecté (wins.yml). */
     int getWins(Player player) {
-        return net != null ? net.wins(player.getUniqueId()) : getWins(player.getName());
+        return getWins(player.getName());
     }
 
     private void scheduleNext() {
@@ -299,16 +260,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private void scheduleIn(long ticks) {
         nextGameAt = System.currentTimeMillis() + ticks * 50L;
         scheduleTask = Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (net != null) {
-                // Plus meneur : le planificateur s'arrête, le nouveau meneur prend la suite
-                if (!net.isLeader()) return;
-                // Le jeu d'un meneur précédent n'est pas fini : on attend sa fin plus la marge, sans entamer un nouvel intervalle
-                long wait = net.waitBeforeStartMs();
-                if (wait > 0) {
-                    scheduleIn(wait / 50L + 1L);
-                    return;
-                }
-            }
             startRandomGame();
             scheduleNext();
         }, ticks);
@@ -363,10 +314,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
      * {@code forced} ignore min-players et refuse de remplacer un jeu en cours.
      */
     private Start startGame(String forcedType, boolean forced) {
-        // Avec SHNetwork, seul le meneur lance des jeux
-        if (net != null && !net.isLeader()) return Start.NOT_LEADER;
         if (!forced && playersCount() < config.getInt("min-players", 1)) return Start.TOO_FEW_PLAYERS;
-        if (forced && (net != null ? net.isRunning() : currentGame != null)) return Start.BUSY;
+        if (forced && currentGame != null) return Start.BUSY;
         String type;
         if (forcedType != null) {
             if (!GAME_TYPES.contains(forcedType)) return Start.UNKNOWN_TYPE;
@@ -379,11 +328,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         Puzzle puzzle = makePuzzle(type);
         if (puzzle == null) return Start.NOT_PLAYABLE;
         String content = puzzle.content(), answer = puzzle.answer();
-
-        if (net != null) {
-            // Le meneur publie le jeu : tous les serveurs, le sien compris, l'affichent à partir du message
-            return net.start(type, content, answer) ? Start.STARTED : Start.NOT_LEADER;
-        }
 
         final Game game = new Game(type, content, answer, System.currentTimeMillis());
         currentGame = game;
@@ -412,9 +356,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         return Start.STARTED;
     }
 
-    /** Joueurs comptés pour min-players : tout le réseau avec SHNetwork, ce serveur sinon. */
+    /** Joueurs comptés pour min-players. */
     private int playersCount() {
-        return net != null ? net.online() : Bukkit.getOnlinePlayers().size();
+        return Bukkit.getOnlinePlayers().size();
     }
 
     /** Tire l'énoncé d'un jeu ; null si le jeu est impossible (aucun mot chargé) ou inconnu. */
@@ -499,11 +443,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     @EventHandler
     public void onChat(AsyncPlayerChatEvent e) {
-        // Avec SHNetwork, la réponse est jugée ici et envoyée au meneur, qui désigne l'unique gagnant du réseau
-        if (net != null) {
-            net.onChat(e.getPlayer(), e.getMessage());
-            return;
-        }
         // On crée une copie locale de l'objet du jeu en cours.
         // C'est crucial car cela "capture" l'état du jeu au moment de l'événement.
         final Game game = this.currentGame;
@@ -528,16 +467,12 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onCraft(CraftItemEvent e) {
-        String target = net != null ? net.craftTarget() : craftTarget(currentGame);
+        String target = craftTarget(currentGame);
         if (target == null || !(e.getWhoClicked() instanceof Player p)) return;
         ItemStack result = e.getCurrentItem();
         if (result == null || !result.getType().name().equals(target)) return;
         // Seul l'objet ordinaire compte : un objet du même matériau personnalisé par un plugin (nom, modèle) non
         if (result.hasItemMeta() || !craftHappens(e, result)) return;
-        if (net != null) {
-            net.onCraft(p, target);
-            return;
-        }
         final Game game = this.currentGame;
         if (!target.equals(craftTarget(game)) || !claimGame(game)) return;
         handleWin(p, game);
@@ -726,11 +661,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     private void handleClick(CommandSender sender, String[] args) {
         if (!(sender instanceof Player p)) return;
-        if (net != null) {
-            // Avec SHNetwork, le clic valable part vers le meneur, qui désigne l'unique gagnant du réseau
-            if (!net.onClick(p, args.length >= 1 ? args[0] : null)) sendTooLate(p);
-            return;
-        }
         final Game game = this.currentGame;
         boolean valid = args.length >= 1 && game != null
             && game.type.equals("click") && game.answer.equals(args[0]);
@@ -818,7 +748,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         return words.isEmpty() ? "" : words.get(random.nextInt(words.size()));
     }
 
-    private static final List<String> ADMIN_SUBCOMMANDS = List.of("reload", "start", "import", "status");
+    private static final List<String> ADMIN_SUBCOMMANDS = List.of("reload", "start", "status");
 
     /** Permission de chaque sous-commande d'admin. */
     private static String permission(String sub) {
@@ -852,7 +782,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
         switch (sub) {
             case "start" -> commandStart(s, a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : null);
-            case "import" -> commandImport(s);
             case "status" -> commandStatus(s);
             default -> commandReload(s);
         }
@@ -891,10 +820,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         checkSounds();
         loadWords();
         loadCraftTargets();
-        // Avec SHNetwork, seul le meneur planifie : le planificateur repart quand ce serveur est désigné
-        if (net == null || net.isLeader()) {
-            startScheduler();
-        }
+        startScheduler();
         s.sendMessage(message("reload_success"));
     }
 
@@ -904,23 +830,14 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         String mode;
         String game;
         int players;
-        if (net != null) {
-            mode = message(net.isLeader() ? "status_mode_leader" : "status_mode_follower");
-            String type = net.shownType();
-            game = type == null ? message("status_no_game")
-                : message("status_game").replace("%TYPE%", type)
-                    .replace("%SECONDS%", String.valueOf((net.shownRemainingMs() + 999L) / 1000L));
-            players = net.online();
-        } else {
-            mode = message("status_mode_local");
-            Game current = currentGame;
-            long left = current == null ? 0L : Math.max(0L,
-                current.startTime + Math.max(1, config.getInt("game_timeout_seconds", 60)) * 1000L - System.currentTimeMillis());
-            game = current == null ? message("status_no_game")
-                : message("status_game").replace("%TYPE%", current.type)
-                    .replace("%SECONDS%", String.valueOf((left + 999L) / 1000L));
-            players = Bukkit.getOnlinePlayers().size();
-        }
+        mode = message("status_mode_local");
+        Game current = currentGame;
+        long left = current == null ? 0L : Math.max(0L,
+            current.startTime + Math.max(1, config.getInt("game_timeout_seconds", 60)) * 1000L - System.currentTimeMillis());
+        game = current == null ? message("status_no_game")
+            : message("status_game").replace("%TYPE%", current.type)
+                .replace("%SECONDS%", String.valueOf((left + 999L) / 1000L));
+        players = Bukkit.getOnlinePlayers().size();
         long wait = nextGameAt - System.currentTimeMillis();
         String next = nextGameAt == 0L ? message("status_no_schedule")
             : message("status_next").replace("%SECONDS%", String.valueOf(Math.max(0L, (wait + 999L) / 1000L)));
@@ -935,31 +852,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         switch (result) {
             case STARTED -> s.sendMessage(message("start_success"));
             case BUSY -> s.sendMessage(message("start_busy"));
-            case NOT_LEADER -> s.sendMessage(message("start_not_leader"));
             case UNKNOWN_TYPE -> s.sendMessage(message("start_unknown_type").replace("%TYPES%", String.join(", ", GAME_TYPES)));
             default -> s.sendMessage(message("start_impossible"));
         }
-    }
-
-    /** /shchatgames import : reprend les victoires de wins.yml dans la base du réseau. */
-    private void commandImport(CommandSender s) {
-        if (net == null) {
-            s.sendMessage(message("import_unavailable"));
-            return;
-        }
-        Map<String, Integer> snapshot = new LinkedHashMap<>();
-        synchronized (winsLock) {
-            for (String name : winsConfig.getKeys(false)) snapshot.put(name, winsConfig.getInt(name, 0));
-        }
-        net.importWins(snapshot, counts -> {
-            if (counts == null) {
-                s.sendMessage(message("import_error"));
-            } else {
-                s.sendMessage(message("import_success")
-                    .replace("%IMPORTED%", String.valueOf(counts[0]))
-                    .replace("%PRESENT%", String.valueOf(counts[1])));
-            }
-        });
     }
 
     @Override
