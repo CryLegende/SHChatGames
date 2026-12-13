@@ -10,7 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 
 /**
- * Meilleur temps de chaque joueur sur chaque jeu, sans le réseau : records.yml (uuid.jeu = millisecondes).
+ * Meilleur temps de chaque joueur sur chaque jeu : records.yml (uuid.jeu = millisecondes).
  * Lu et écrit par le chat (asynchrone), les clics et les crafts : tout passe par un verrou, l'écriture se fait hors du
  * fil principal.
  */
