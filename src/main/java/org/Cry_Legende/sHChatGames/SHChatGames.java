@@ -38,7 +38,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.*;
 
 public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
-    // Lue aussi par le fil du bus et les fils asynchrones : remplacée en entier à chaque rechargement
+    // Lue aussi par les fils asynchrones : remplacée en entier à chaque rechargement
     private volatile FileConfiguration config;
     private FileConfiguration messages;
     private List<String> words;
@@ -127,10 +127,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             scheduleTask = null;
         }
         nextGameAt = 0L;
-    }
-
-    FileConfiguration config() {
-        return config;
     }
 
     /**
