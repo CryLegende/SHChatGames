@@ -130,7 +130,7 @@ games:
     timeout:
       - ""
       - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l»"
-      - "&eTemps écoulé&f, Personne n'a gagné !"
+      - "&eTemps écoulé&f, le mot était &b%ANSWER% &f!"
       - ""
 
   solve:
@@ -152,7 +152,7 @@ games:
     timeout:
       - ""
       - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l»"
-      - " &eTemps écoulé&f, Personne n'a gagné !"
+      - " &eTemps écoulé&f, la réponse était &b%ANSWER% &f!"
       - ""
   
   sequence:

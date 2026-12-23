@@ -32,6 +32,7 @@ Chaque gagnant récompensé est écrit dans le fichier `gagnants` de SHLogs, ave
 ## Réponse tardive
 
 Un joueur qui tape la bonne réponse d'un jeu écrit (type, unreverse, solve, sequence) dans les `late_answer.seconds` secondes après la victoire d'un autre reçoit, à lui seul, `late_answer.message` (« Trop tard, X a trouvé avant vous »).
+Un jeu fini sans gagnant donne la réponse quand la question ne la montre pas : mot à l'envers, calcul, suite (`games.<jeu>.timeout`, variable `%ANSWER%`).
 
 ## Temps personnel
 
