@@ -70,6 +70,8 @@ plugins/SHChatGames/
 └── <a href="src/main/resources/words.yml">words.yml</a>
 </pre>
 
+Rendu illisible par une faute à la main, `wins.yml` ou `records.yml` est gardé sous le nom `<fichier>.illisible`, jamais écrasé.
+
 ## Compilation
 
 Java 25 et Maven :

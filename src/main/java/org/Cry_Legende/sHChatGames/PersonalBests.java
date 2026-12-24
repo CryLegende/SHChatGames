@@ -5,8 +5,6 @@ import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 
 /**
@@ -31,7 +29,7 @@ final class PersonalBests {
 
     void load() {
         synchronized (lock) {
-            data = file.exists() ? YamlConfiguration.loadConfiguration(file) : new YamlConfiguration();
+            data = FichierDonnees.lire(file, plugin.getLogger());
         }
     }
 
@@ -53,14 +51,6 @@ final class PersonalBests {
         return time;
     }
 
-    /** Meilleur temps en millisecondes, -1 si le joueur n'a jamais gagné ce jeu. */
-    long best(UUID player, String type) {
-        String path = player + "." + type;
-        synchronized (lock) {
-            return data.contains(path) ? data.getLong(path) : -1L;
-        }
-    }
-
     /** Arrêt du plugin : dernière écriture, sur le fil qui arrête. */
     void saveNow() {
         String snapshot;
@@ -75,13 +65,11 @@ final class PersonalBests {
     private void write(String snapshot, long mySeq) {
         synchronized (fileLock) {
             if (mySeq < writtenSeq) return; // un instantané plus récent est déjà écrit
-            File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
             try {
-                Files.writeString(tmp.toPath(), snapshot);
-                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                FichierDonnees.ecrire(file, snapshot);
                 writtenSeq = mySeq;
             } catch (IOException e) {
-                plugin.getLogger().warning("Impossible de sauvegarder records.yml: " + e.getMessage());
+                plugin.getLogger().severe("Impossible d'écrire records.yml : " + e.getMessage());
             }
         }
     }

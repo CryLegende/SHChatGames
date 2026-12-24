@@ -172,8 +172,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     private void loadWins() {
         winsFile = new File(getDataFolder(), "wins.yml");
-        if (!winsFile.exists()) saveResource("wins.yml", false);
-        winsConfig = YamlConfiguration.loadConfiguration(winsFile);
+        winsConfig = FichierDonnees.lire(winsFile, getLogger());
     }
 
     /** Écriture synchrone (arrêt du plugin). */
@@ -204,8 +203,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             // Fichier temporaire puis remplacement : un arrêt en plein milieu ne tronque pas wins.yml
             File tmp = new File(winsFile.getParentFile(), winsFile.getName() + ".tmp");
             try {
-                Files.writeString(tmp.toPath(), data, StandardCharsets.UTF_8);
-                Files.move(tmp.toPath(), winsFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                FichierDonnees.ecrire(winsFile, data);
                 winsWrittenSeq = seq;
             } catch (IOException e) {
                 getLogger().warning("Impossible de sauvegarder wins.yml: " + e.getMessage());
