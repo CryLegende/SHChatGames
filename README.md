@@ -67,7 +67,9 @@ Fichiers par défaut, avec des valeurs d'exemple. Cliquez sur un fichier pour l'
 plugins/SHChatGames/
 ├── <a href="src/main/resources/config.yml">config.yml</a>
 ├── <a href="src/main/resources/messages.yml">messages.yml</a>
-└── <a href="src/main/resources/words.yml">words.yml</a>
+├── <a href="src/main/resources/words.yml">words.yml</a>     un mot par ligne
+├── wins.yml      victoires de chaque joueur (créé par le plugin)
+└── records.yml   meilleur temps de chaque joueur à chaque jeu (créé par le plugin)
 </pre>
 
 Rendu illisible par une faute à la main, `wins.yml` ou `records.yml` est gardé sous le nom `<fichier>.illisible`, jamais écrasé.

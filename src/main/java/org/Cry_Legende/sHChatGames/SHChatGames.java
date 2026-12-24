@@ -44,7 +44,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     // Lue aussi par les fils asynchrones : remplacée en entier à chaque rechargement
     private volatile FileConfiguration config;
     private FileConfiguration messages;
-    private List<String> words;
+    private List<String> words = List.of();
+    private List<String> enabledGames = List.of();
     private final Random random = new Random();
     // Le jeu en cours, nul entre deux jeux. Un jeu ne prend la place que d'un vide, et un seul fil peut le terminer : le chat
     // (asynchrone), un clic, un craft (fil du monde) et la fin du temps se disputent la même partie
@@ -57,7 +58,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     /** Sections de contenu de config.yml : les exemples du jar n'y sont jamais ajoutés. */
     private static final String[] CONFIG_CONTENT = {"games.craft.items", "rewards", "reward_log_names"};
 
-    private static final Set<String> GAME_TYPES = new LinkedHashSet<>(List.of("type", "unreverse", "solve", "sequence", "click", "craft"));
+    static final Set<String> GAME_TYPES = new LinkedHashSet<>(List.of("type", "unreverse", "solve", "sequence", "click", "craft"));
 
     /** Objet à crafter : matériau attendu et nom affiché aux joueurs. */
     private record CraftTarget(Material material, String name) {
@@ -95,9 +96,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
         config = loadOrJar("config.yml", CONFIG_CONTENT);
         messages = loadOrJar("messages.yml");
-        checkSounds();
-        loadWords();
-        loadCraftTargets();
+        loadContent();
         loadWins();
         bests = new PersonalBests(this);
         bests.load();
@@ -152,6 +151,28 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             }
             return jar;
         }
+    }
+
+    /** Ce que config.yml et words.yml donnent à jouer : relu au démarrage et à chaque reload, ce qui ne va pas est dit en console. */
+    private void loadContent() {
+        checkSounds();
+        loadEnabledGames();
+        loadWords();
+        loadCraftTargets();
+    }
+
+    private void loadEnabledGames() {
+        List<String> known = new ArrayList<>();
+        for (String raw : config.getStringList("enabled_games")) {
+            String type = raw.trim().toLowerCase(Locale.ROOT);
+            if (GAME_TYPES.contains(type)) {
+                known.add(type);
+            } else {
+                getLogger().warning("config.yml, enabled_games : le jeu « " + raw + " » n'existe pas, ignoré. Jeux possibles : "
+                    + String.join(", ", GAME_TYPES) + ".");
+            }
+        }
+        enabledGames = List.copyOf(known);
     }
 
     /** Signale dans la console un son de config.yml inconnu (faute de frappe, son renommé par Minecraft). */
@@ -267,19 +288,25 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }, ticks);
     }
 
+    /** Les mots de words.yml. Un fichier illisible laisse la liste d'avant. */
     private void loadWords() {
-        File file = new File(getDataFolder(), config.getString("words-file", "words.yml"));
-        if (!file.exists()) saveResource(config.getString("words-file", "words.yml"), false);
-        words = new ArrayList<>();
-        try (var br = new java.io.BufferedReader(new java.io.FileReader(file))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                line = line.trim();
-                if (!line.isEmpty()) words.add(line);
-            }
+        File file = new File(getDataFolder(), "words.yml");
+        if (!file.exists()) saveResource("words.yml", false);
+        try {
+            words = parseWords(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
+        } catch (CharacterCodingException e) {
+            getLogger().warning("words.yml n'est pas enregistré en UTF-8 (Bloc-notes : Enregistrer sous, encodage UTF-8), ses mots ne sont pas lus.");
         } catch (IOException e) {
-            getLogger().warning("Impossible de lire le fichier de mots: " + e.getMessage());
+            getLogger().warning("words.yml illisible, ses mots ne sont pas lus : " + e.getMessage());
         }
+        if (words.isEmpty()) {
+            getLogger().warning("words.yml n'a aucun mot : les jeux « type » et « unreverse » ne partiront pas.");
+        }
+    }
+
+    /** Un mot par ligne ; une ligne vide ou qui commence par # n'en est pas un. */
+    static List<String> parseWords(List<String> lines) {
+        return lines.stream().map(line -> line.replace("\uFEFF", "").trim()).filter(line -> !line.isEmpty() && !line.startsWith("#")).toList();
     }
 
     /** Lit games.craft.items : un matériau inconnu ou qui n'est pas un objet est signalé en console et ignoré. */
@@ -291,9 +318,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
                 Material material = Material.matchMaterial(key);
                 String name = section.getString(key, "");
                 if (material == null || !material.isItem() || material.isAir()) {
-                    getLogger().warning("games.craft.items : matériau inconnu « " + key + " », ignoré.");
+                    getLogger().warning("config.yml, games.craft.items : l'objet « " + key + " » n'existe pas dans le jeu, ignoré.");
                 } else if (name.isBlank()) {
-                    getLogger().warning("games.craft.items : « " + key + " » n'a pas de nom affiché, ignoré.");
+                    getLogger().warning("config.yml, games.craft.items : « " + key + " » n'a pas de nom affiché, ignoré.");
                 } else {
                     targets.add(new CraftTarget(material, name));
                 }
@@ -319,7 +346,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             if (!GAME_TYPES.contains(forcedType)) return Start.UNKNOWN_TYPE;
             type = forcedType;
         } else {
-            List<String> types = config.getStringList("enabled_games");
+            List<String> types = enabledGames;
             if (types.isEmpty()) return Start.NO_GAME_ENABLED;
             type = types.get(random.nextInt(types.size())).toLowerCase(Locale.ROOT);
         }
@@ -811,11 +838,10 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
         config = newConfig;
         messages = newMessages;
-        checkSounds();
-        loadWords();
-        loadCraftTargets();
-        startScheduler();
-        s.sendMessage(message("reload_success"));
+        loadContent();
+        if (scheduleTask != null) scheduleTask.cancel();
+        scheduleNext();
+        send(s, "reload_success");
     }
 
     /** /shchatgames status : jeu en cours, prochain lancement, joueurs comptés contre min-players. */
@@ -836,12 +862,11 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     /** /shchatgames start [jeu] : lance un jeu tout de suite, sans tenir compte de min-players. */
     private void commandStart(CommandSender s, String type) {
-        Start result = startGame(type, true);
-        switch (result) {
-            case STARTED -> s.sendMessage(message("start_success"));
-            case BUSY -> s.sendMessage(message("start_busy"));
-            case UNKNOWN_TYPE -> s.sendMessage(message("start_unknown_type").replace("%TYPES%", String.join(", ", GAME_TYPES)));
-            default -> s.sendMessage(message("start_impossible"));
+        switch (startGame(type, true)) {
+            case STARTED -> send(s, "start_success");
+            case BUSY -> send(s, "start_busy");
+            case UNKNOWN_TYPE -> send(s, "start_unknown_type", "%TYPES%", String.join(", ", GAME_TYPES));
+            default -> send(s, "start_impossible");
         }
     }
 

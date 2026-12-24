@@ -26,7 +26,7 @@
 #
 # Après chaque victoire, le gagnant seul voit son temps et son meilleur temps sur ce jeu (section 'record').
 #
-# Les messages des commandes sont dans 'messages.yml'.
+# Les mots à taper et à retourner sont dans 'words.yml', les messages des commandes dans 'messages.yml'.
 #
 # ======================================================================== #
 
@@ -44,7 +44,6 @@ enabled_games:
   - sequence
   - click
   - craft
-
 
 # Durée d'un jeu, en secondes, avant la fin sans gagnant.
 game_timeout_seconds: 60
@@ -182,8 +181,8 @@ games:
 
   click:
     log_name: "Clic"
-    # Symboles possibles pour la case (tires au hasard).
-    # Attention : n'utilisez que des caracteres Unicode BMP (les emojis type 🔲 ne s'affichent PAS dans Minecraft).
+    # Symboles possibles pour la case, un est tiré au hasard. Un émoji (🔲) ne s'affiche pas dans Minecraft : prendre un caractère
+    # simple (⬛, ▣, ◼).
     symbols:
       # - "&f&l[ &e&l⬜&f&l ]"
       - "&f&l[ &b&l⬛&f&l ]"
@@ -210,10 +209,10 @@ games:
 
   craft:
     log_name: "Craft"
-    # Objets à crafter, un est tiré au hasard à chaque partie : à gauche le matériau Minecraft
-    # (liste : https://jd.papermc.io/paper/org/bukkit/Material.html), à droite le nom affiché (%GAME_CONTENT%, %ANSWER%).
+    # Objets à crafter, un est tiré au hasard à chaque partie : à gauche l'identifiant du jeu (CHEST ou chest, celui de /give),
+    # à droite le nom affiché (%GAME_CONTENT%, %ANSWER%).
     # Seul l'objet ordinaire fait gagner : un objet du même matériau personnalisé par un plugin (nom, modèle) ne compte pas.
-    # Un matériau inconnu est signalé en console au démarrage et à /shchatgames reload, puis ignoré.
+    # Un identifiant inconnu est signalé en console au démarrage et à /shchatgames reload, puis ignoré.
     items:
       CRAFTING_TABLE: "un Établi"
       CHEST: "un Coffre"
@@ -234,8 +233,8 @@ games:
       - " &eTemps écoulé&f, personne n'a crafté &b%ANSWER% &f!"
       - ""
 
-# Récompenses : un groupe est tiré au hasard à chaque victoire, ses commandes sont
-# exécutées par la console. %PLAYER% = gagnant.
+# Récompenses : un groupe est tiré au hasard à chaque victoire, ses commandes sont exécutées par la console.
+# %player% = le gagnant (%PLAYER% marche aussi).
 rewards:
   1:
     - "minecraft:xp add %player% 250"
