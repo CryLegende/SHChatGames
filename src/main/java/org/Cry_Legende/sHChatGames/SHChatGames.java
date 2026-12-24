@@ -4,13 +4,15 @@ import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.Cry_Legende.sHChatGames.utils.ActionLog;
+import org.Cry_Legende.socle.Couleurs;
 import org.Cry_Legende.socle.FichierConfig;
 import org.Cry_Legende.socle.NomsJeu;
+import org.Cry_Legende.socle.Socle;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.Sound;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -34,9 +36,9 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -52,7 +54,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private final AtomicReference<Game> currentGame = new AtomicReference<>();
     private BukkitTask timeoutTask;
     private BukkitTask scheduleTask;
-    // Heure (ms) du prochain lancement prévu par ce serveur, 0 s'il n'en planifie pas
+    // Heure (ms) du prochain lancement prévu
     private volatile long nextGameAt;
 
     /** Sections de contenu de config.yml : les exemples du jar n'y sont jamais ajoutés. */
@@ -87,13 +89,12 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private long winsWrittenSeq;
     // Meilleur temps de chaque joueur sur chaque jeu
     private PersonalBests bests;
+    // Nul sans PlaceholderAPI
+    private ShChatGamesExpansion expansion;
 
     @Override
     public void onEnable() {
-        // Chargement à chaud (PlugMan) : les permissions de plugin.yml ne sont pas enregistrées, shcgclick serait refusé
-        for (org.bukkit.permissions.Permission p : getPluginMeta().getPermissions()) {
-            if (getServer().getPluginManager().getPermission(p.getName()) == null) getServer().getPluginManager().addPermission(p);
-        }
+        Socle.demarrer(this);
         config = loadOrJar("config.yml", CONFIG_CONTENT);
         messages = loadOrJar("messages.yml");
         loadContent();
@@ -106,30 +107,17 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         PluginCommand clickCmd = getCommand("shcgclick");
         if (clickCmd != null) clickCmd.setExecutor(this);
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
-            new ShChatGamesExpansion(this).register();
+            expansion = new ShChatGamesExpansion(this);
+            expansion.register();
         }
         scheduleNext();
     }
 
     @Override
     public void onDisable() {
-        if (timeoutTask != null) timeoutTask.cancel();
-        saveWins();
+        if (expansion != null) expansion.unregister();
+        if (winsConfig != null) saveWins();
         if (bests != null) bests.saveNow();
-    }
-
-    /** Le planificateur repart d'un délai neuf. */
-    void startScheduler() {
-        stopScheduler();
-        scheduleNext();
-    }
-
-    void stopScheduler() {
-        if (scheduleTask != null) {
-            scheduleTask.cancel();
-            scheduleTask = null;
-        }
-        nextGameAt = 0L;
     }
 
     /**
@@ -140,7 +128,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         try {
             return FichierConfig.charger(this, name, content);
         } catch (IOException | InvalidConfigurationException e) {
-            getLogger().warning(name + " illisible, valeurs du jar utilisées : " + e.getMessage());
+            getLogger().severe(e.getMessage() + ". Les valeurs du jar s'appliquent en attendant.");
             YamlConfiguration jar = new YamlConfiguration();
             try (InputStream in = getResource(name)) {
                 if (in != null) {
@@ -180,15 +168,21 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         for (String key : new String[] {"game_start_sound", "game_win_sound", "game_win_others_sound"}) {
             String raw = config.getString(key, "");
             if (!raw.isBlank() && !raw.trim().equalsIgnoreCase("none")) {
-                NomsJeu.son(raw, getLogger(), "config.yml (" + key + ")");
+                NomsJeu.son(raw, getLogger(), "config.yml, " + key);
             }
         }
     }
 
-    /** Texte de messages.yml (ou, à défaut, celui du jar). */
-    private String message(String key) {
-        String raw = messages.getString(key);
-        return ChatColor.translateAlternateColorCodes('&', raw != null ? raw : key);
+    /** Un texte de messages.yml (ou, à défaut, du jar), ses %VARIABLES% remplacées : nom, valeur, nom, valeur… */
+    private String text(String key, String... vars) {
+        String text = messages.getString(key);
+        if (text == null) return key;
+        for (int i = 0; i + 1 < vars.length; i += 2) text = text.replace(vars[i], vars[i + 1]);
+        return text;
+    }
+
+    private void send(CommandSender to, String key, String... vars) {
+        to.sendMessage(Couleurs.composant(text(key, vars)));
     }
 
     private void loadWins() {
@@ -221,13 +215,11 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private void writeWins(String data, long seq) {
         synchronized (winsFileLock) {
             if (seq < winsWrittenSeq) return; // un instantané plus récent a déjà été écrit
-            // Fichier temporaire puis remplacement : un arrêt en plein milieu ne tronque pas wins.yml
-            File tmp = new File(winsFile.getParentFile(), winsFile.getName() + ".tmp");
             try {
                 FichierDonnees.ecrire(winsFile, data);
                 winsWrittenSeq = seq;
             } catch (IOException e) {
-                getLogger().warning("Impossible de sauvegarder wins.yml: " + e.getMessage());
+                getLogger().severe("Impossible d'écrire wins.yml : " + e.getMessage());
             }
         }
     }
@@ -248,11 +240,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
     }
 
-    /** Victoires d'un joueur connecté (wins.yml). */
-    int getWins(Player player) {
-        return getWins(player.getName());
-    }
-
     private void scheduleNext() {
         String intervalStr = config.getString("interval", "300-300").trim();
         int delaySec;
@@ -269,7 +256,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             }
         } catch (RuntimeException e) {
             // Un « interval » illisible ne doit pas arrêter définitivement les jeux
-            getLogger().warning("Valeur 'interval' invalide (" + intervalStr + "), 300 s utilisées.");
+            getLogger().warning("config.yml, interval : « " + intervalStr + " » n'est ni un nombre de secondes ni une plage comme 480-700, 300 secondes prises.");
             delaySec = 300;
         }
         delaySec = Math.max(1, delaySec);
@@ -348,7 +335,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         } else {
             List<String> types = enabledGames;
             if (types.isEmpty()) return Start.NO_GAME_ENABLED;
-            type = types.get(random.nextInt(types.size())).toLowerCase(Locale.ROOT);
+            type = types.get(random.nextInt(types.size()));
         }
         Puzzle puzzle = makePuzzle(type);
         if (puzzle == null) return Start.NOT_PLAYABLE;
@@ -557,7 +544,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             if (win == null || !p.isOnline() || !win.isLateAnswer(p.getName(), message, System.currentTimeMillis(),
                     config.getInt("late_answer.seconds", 15))) return;
             for (String line : config.getStringList("late_answer.message")) {
-                p.sendMessage(ChatColor.translateAlternateColorCodes('&', line.replace("%PLAYER%", win.winner())));
+                p.sendMessage(Couleurs.composant(line.replace("%PLAYER%", win.winner())));
             }
         });
     }
@@ -586,12 +573,18 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         });
     }
 
-    void broadcast(String path, Map<String, String> vars) {
+    /** Les lignes d'une liste de config.yml, leurs variables remplacées. */
+    private List<Component> lines(String path, Map<String, String> vars) {
+        List<Component> lines = new ArrayList<>();
         for (String line : config.getStringList(path)) {
-            String msg = line;
-            for (var entry : vars.entrySet()) msg = msg.replace(entry.getKey(), entry.getValue());
-            Bukkit.broadcastMessage(ChatColor.translateAlternateColorCodes('&', msg));
+            for (var entry : vars.entrySet()) line = line.replace(entry.getKey(), entry.getValue());
+            lines.add(Couleurs.composant(line));
         }
+        return lines;
+    }
+
+    private void broadcast(String path, Map<String, String> vars) {
+        lines(path, vars).forEach(Bukkit::broadcast);
     }
 
     /** Vrai si le gagnant voit son temps et son meilleur temps (section record de config.yml). */
@@ -601,7 +594,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     /**
      * Lignes du temps personnel pour le gagnant : record.premier, record.nouveau ou record.normal de config.yml.
-     * Liste vide si {@code best} est null (fonction coupée, base injoignable).
+     * Liste vide si {@code best} est null (record.actif sur false).
      */
     List<String> recordLines(BestTime best, String type) {
         if (best == null) return List.of();
@@ -618,7 +611,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     }
 
     /**
-     * Annonce de victoire : la même pour tous, et pour le gagnant, s'il est sur ce serveur, avec ses lignes de temps
+     * Annonce de victoire : la même pour tous, et pour le gagnant, s'il est encore connecté, avec ses lignes de temps
      * personnel juste après la dernière ligne non vide de l'annonce.
      */
     void broadcastWin(String path, Map<String, String> vars, UUID winner, List<String> extra) {
@@ -626,21 +619,15 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             broadcast(path, vars);
             return;
         }
-        List<String> lines = new ArrayList<>();
-        for (String line : config.getStringList(path)) {
-            String msg = line;
-            for (var entry : vars.entrySet()) msg = msg.replace(entry.getKey(), entry.getValue());
-            lines.add(ChatColor.translateAlternateColorCodes('&', msg));
-        }
+        List<Component> lines = lines(path, vars);
         int at = lines.size();
-        while (at > 0 && ChatColor.stripColor(lines.get(at - 1)).isBlank()) at--;
-        List<String> personal = new ArrayList<>(lines.subList(0, at));
-        for (String line : extra) personal.add(ChatColor.translateAlternateColorCodes('&', line));
-        personal.addAll(lines.subList(at, lines.size()));
+        while (at > 0 && PlainTextComponentSerializer.plainText().serialize(lines.get(at - 1)).isBlank()) at--;
+        List<Component> personal = new ArrayList<>(lines);
+        personal.addAll(at, extra.stream().map(Couleurs::composant).toList());
         for (Player p : Bukkit.getOnlinePlayers()) {
-            for (String line : p.getUniqueId().equals(winner) ? personal : lines) p.sendMessage(line);
+            (p.getUniqueId().equals(winner) ? personal : lines).forEach(p::sendMessage);
         }
-        for (String line : lines) Bukkit.getConsoleSender().sendMessage(line);
+        lines.forEach(Bukkit.getConsoleSender()::sendMessage);
     }
 
     /**
@@ -649,29 +636,16 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
      * donc impossible de gagner en tapant la commande à la main.
      */
     void broadcastClickable(String path, String symbol, String token) {
-        String coloredSymbol = ChatColor.translateAlternateColorCodes('&', symbol);
-        String hover = ChatColor.translateAlternateColorCodes('&',
-            config.getString("games.click.hover", "&aCliquez vite !"));
-
+        Component button = Couleurs.composant(symbol)
+            .clickEvent(ClickEvent.runCommand("/shcgclick " + token))
+            .hoverEvent(HoverEvent.showText(Couleurs.composant(config.getString("games.click.hover"))));
         for (String line : config.getStringList(path)) {
-            String colored = ChatColor.translateAlternateColorCodes('&', line);
-            int idx = colored.indexOf("%GAME_CONTENT%");
-            if (idx < 0) {
-                Bukkit.broadcastMessage(colored);
-                continue;
-            }
-            String before = colored.substring(0, idx);
-            String after = colored.substring(idx + "%GAME_CONTENT%".length());
-
-            LegacyComponentSerializer legacy = LegacyComponentSerializer.legacySection();
-            Component button = legacy.deserialize(coloredSymbol)
-                .clickEvent(ClickEvent.runCommand("/shcgclick " + token))
-                .hoverEvent(HoverEvent.showText(legacy.deserialize(hover)));
-            // Racine vide : le style de « before » ne déborde pas sur le bouton ni sur « after »
-            Bukkit.broadcast(Component.empty()
-                .append(legacy.deserialize(before))
+            int idx = line.indexOf("%GAME_CONTENT%");
+            // Racine vide : le style de ce qui précède ne déborde pas sur le bouton ni sur la suite
+            Bukkit.broadcast(idx < 0 ? Couleurs.composant(line) : Component.empty()
+                .append(Couleurs.composant(line.substring(0, idx)))
                 .append(button)
-                .append(legacy.deserialize(after)));
+                .append(Couleurs.composant(line.substring(idx + "%GAME_CONTENT%".length()))));
         }
     }
 
@@ -696,17 +670,17 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     void sendTooLate(Player p) {
         for (String line : config.getStringList("games.click.too_late")) {
-            p.sendMessage(ChatColor.translateAlternateColorCodes('&', line));
+            p.sendMessage(Couleurs.composant(line));
         }
     }
 
-    /** Joue à tous les joueurs de ce serveur le son de la clé {@code key}. */
+    /** Joue à tous les joueurs le son de la clé {@code key}. */
     void playSoundAll(String key) {
         for (Player p : Bukkit.getOnlinePlayers()) playSound(p, key);
     }
 
     /**
-     * Fin d'un jeu gagné : le gagnant, s'il est sur ce serveur, entend game_win_sound ; les autres joueurs
+     * Fin d'un jeu gagné : le gagnant, s'il est encore connecté, entend game_win_sound ; les autres joueurs
      * entendent game_win_others_sound (vide par défaut : un jeu du chat revient trop souvent pour sonner chez tous).
      */
     void playWinSounds(UUID winner) {
@@ -752,8 +726,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
                 // Une commande en échec ne doit pas priver le gagnant des suivantes
                 getLogger().warning("Commande de récompense en échec « " + cmd + " » : " + e.getMessage());
             }
-            if (given) logWin(player.getName(), gameType, rewardKey);
-        });
+        }
+        if (given) logWin(player.getName(), gameType, reward.key());
     }
 
     /** Une ligne SHLogs par gagnant, écrite une fois ses commandes de récompense acceptées. */
@@ -793,12 +767,12 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
         List<String> usable = usableSubcommands(s);
         if (usable.isEmpty()) {
-            s.sendMessage(message("no_permission"));
+            send(s, "no_permission");
             return true;
         }
         String sub = a.length > 0 ? a[0].toLowerCase(Locale.ROOT) : "";
         if (!usable.contains(sub)) {
-            s.sendMessage(message("usage").replace("%SUBCOMMANDS%", String.join("|", usable)));
+            send(s, "usage", "%SUBCOMMANDS%", String.join("|", usable));
             return true;
         }
         switch (sub) {
@@ -807,15 +781,6 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             default -> commandReload(s);
         }
         return true;
-    }
-
-    /** Cause d'une erreur de lecture, sur une ligne, sans le nom du fichier ajouté par FichierConfig. */
-    private static String readError(Exception e) {
-        Throwable read = e instanceof InvalidConfigurationException && e.getCause() instanceof InvalidConfigurationException
-            ? e.getCause() : e;
-        Throwable cause = read.getCause() != null ? read.getCause() : read;
-        String text = String.valueOf(cause.getMessage()).replaceAll("\\s+", " ").trim();
-        return text.length() > 200 ? text.substring(0, 200) + "..." : text;
     }
 
     /**
@@ -831,9 +796,10 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
             file = "messages.yml";
             newMessages = FichierConfig.charger(this, file);
         } catch (IOException | InvalidConfigurationException e) {
-            String error = readError(e);
+            // Le nom du fichier est déjà dans le message : la cause seule, sans lui
+            String error = e.getCause() instanceof InvalidConfigurationException c ? c.getMessage() : String.valueOf(e.getMessage());
             getLogger().warning("Rechargement refusé, configuration précédente gardée (" + file + " : " + error + ").");
-            s.sendMessage(message("reload_error").replace("%FILE%", file).replace("%ERROR%", error));
+            send(s, "reload_error", "%FILE%", file, "%ERROR%", error);
             return;
         }
         config = newConfig;
@@ -929,10 +895,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         }
 
         @Override
-        public String onPlaceholderRequest(Player player, String identifier) {
-            if (player == null) return "";
-            if (identifier.equals("wins")) return String.valueOf(plugin.getWins(player));
-            return null;
+        public String onRequest(OfflinePlayer player, String identifier) {
+            if (!identifier.equals("wins")) return null;
+            return player == null || player.getName() == null ? "" : String.valueOf(plugin.getWins(player.getName()));
         }
     }
 }

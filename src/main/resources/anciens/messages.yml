@@ -1,0 +1,5 @@
+# Textes d'une version d'avant : une clé du serveur qui a encore l'un d'eux prend celui de messages.yml, ou disparaît s'il n'y
+# est plus.
+status_line1: "&7&l« &6&lSH &8&l» &7Mode : &6%MODE%&7. Jeu en cours : &6%GAME%&7."
+status_mode_local: "local à ce serveur"
+status_no_schedule: "non planifié ici"

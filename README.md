@@ -6,7 +6,7 @@
 
 *Mini-jeux de chat automatiques (mot à taper, mot à l'envers, calcul, suite, clic, craft) avec récompenses.*
 
-<img src="https://img.shields.io/badge/Paper-26.3-f2a900?style=for-the-badge" alt="Paper 26.3"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale-3aa655?style=for-the-badge" alt="SkyHand Opale">
+<img src="https://img.shields.io/badge/Paper-26.4-f2a900?style=for-the-badge" alt="Paper 26.4"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale-3aa655?style=for-the-badge" alt="SkyHand Opale">
 
 </div>
 
@@ -24,8 +24,7 @@ Utilisé sur : **Opale**.
 
 ## Dépendances
 
-- Obligatoires : `PlaceholderAPI`
-- Optionnelle : `SHLogs`
+- Optionnelles : `PlaceholderAPI` (la variable `%shchatgames_wins%`, victoires du joueur), `SHLogs`
 
 ## Logs
 
@@ -46,7 +45,7 @@ Après une victoire, le gagnant seul reçoit, juste après l'annonce, une ligne 
 |---|---|---|---|
 | `/shchatgames reload` | — | Relit la configuration, les messages et la liste de mots ; relance le planificateur avec le nouvel `interval`. Si `config.yml` ou `messages.yml` est invalide, rien n'est remplacé. | `shchatgames.admin.reload` |
 | `/shchatgames start [jeu]` | — | Lance un jeu tout de suite (`type`, `unreverse`, `solve`, `sequence`, `click`, `craft`). | `shchatgames.admin.start` |
-| `/shchatgames status` | — | Mode, jeu en cours, prochain lancement et joueurs comptés contre `min-players`. | `shchatgames.admin.status` |
+| `/shchatgames status` | — | Jeu en cours, prochain lancement et joueurs comptés contre `min-players`. | `shchatgames.admin.status` |
 | `/shcgclick` | — | Commande interne déclenchée par le clic sur la case. | `shchatgames.play` |
 
 ## Permissions

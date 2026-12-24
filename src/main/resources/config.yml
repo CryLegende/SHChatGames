@@ -11,7 +11,7 @@
 #                              et le message donne le fichier et l'erreur.
 #   /shchatgames start [jeu]   Lance un jeu tout de suite (type, unreverse, solve, sequence, click, craft),
 #                              sans tenir compte de min-players.
-#   /shchatgames status        Mode, jeu en cours, prochain lancement et joueurs comptés contre min-players.
+#   /shchatgames status        Jeu en cours, prochain lancement et joueurs comptés contre min-players.
 #   /shcgclick <jeton>         Commande interne exécutée par le clic sur la case du jeu « clic ».
 #   Sans argument, /shchatgames affiche la liste des sous-commandes permises.
 #
@@ -36,7 +36,8 @@ interval: "480-700"
 # Nombre minimal de joueurs connectés pour lancer un jeu.
 min-players: 10
 
-# Jeux tirés au hasard : type, unreverse, solve, sequence, click, craft.
+# Jeux tirés au hasard : type (mot à taper), unreverse (mot à l'envers), solve (calcul), sequence (suite), click (clic),
+# craft (objet à fabriquer). Retirer une ligne coupe le jeu. Un nom qui n'existe pas est dit dans la console.
 enabled_games:
   - type
   - unreverse
@@ -153,7 +154,7 @@ games:
       - "&7&l« &c&lM&6&li&e&ln&l&li &b&lj&d&le&6&lu &8&l»"
       - " &eTemps écoulé&f, la réponse était &b%ANSWER% &f!"
       - ""
-  
+
   sequence:
     log_name: "Suite logique"
     # Premier nombre de la suite : tiré de 1 à ce nombre
