@@ -18,6 +18,8 @@ Mini-jeux de chat automatiques (mot à taper, mot à l'envers, calcul, suite, cl
 
 Le jeu « craft » annonce un objet (un Établi, un Coffre…) : le premier joueur qui le fabrique gagne. Les objets possibles et leur nom affiché sont dans `games.craft.items` ; seul l'objet ordinaire compte (pas un objet du même matériau personnalisé par un plugin), et un clic sur le résultat que le jeu refuse (inventaire plein, curseur ou barre d'action occupés) ne fait pas gagner.
 
+Un seul jeu à la fois : si le staff en lance un avec `/shchatgames start`, le jeu automatique qui tombe pendant ce temps est sauté. Sur plusieurs bonnes réponses au même instant, une seule gagne.
+
 Utilisé sur : **Opale**.
 
 ## Dépendances

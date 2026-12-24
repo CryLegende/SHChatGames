@@ -38,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     // Lue aussi par les fils asynchrones : remplacée en entier à chaque rechargement
@@ -45,8 +46,9 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private FileConfiguration messages;
     private List<String> words;
     private final Random random = new Random();
-    // Lu par le thread de chat (asynchrone) et écrit par le thread principal
-    private volatile Game currentGame = null;
+    // Le jeu en cours, nul entre deux jeux. Un jeu ne prend la place que d'un vide, et un seul fil peut le terminer : le chat
+    // (asynchrone), un clic, un craft (fil du monde) et la fin du temps se disputent la même partie
+    private final AtomicReference<Game> currentGame = new AtomicReference<>();
     private BukkitTask timeoutTask;
     private BukkitTask scheduleTask;
     // Heure (ms) du prochain lancement prévu par ce serveur, 0 s'il n'en planifie pas
@@ -258,8 +260,12 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private void scheduleIn(long ticks) {
         nextGameAt = System.currentTimeMillis() + ticks * 50L;
         scheduleTask = Bukkit.getScheduler().runTaskLater(this, () -> {
-            startRandomGame();
-            scheduleNext();
+            try {
+                startGame(null, false);
+            } finally {
+                // Une erreur dans un jeu ne doit pas arrêter tous les suivants
+                scheduleNext();
+            }
         }, ticks);
     }
 
@@ -303,17 +309,13 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         return type.equals("click") || type.equals("craft");
     }
 
-    private void startRandomGame() {
-        startGame(null, false);
-    }
-
     /**
-     * Lance un jeu. {@code forcedType} vient de /shchatgames start (null = tirage au hasard parmi enabled_games) ;
-     * {@code forced} ignore min-players et refuse de remplacer un jeu en cours.
+     * Lance un jeu, sauf si un autre est en cours. {@code forcedType} vient de /shchatgames start (null = tirage au hasard parmi
+     * enabled_games) ; {@code forced} ignore min-players.
      */
     private Start startGame(String forcedType, boolean forced) {
         if (!forced && playersCount() < config.getInt("min-players", 1)) return Start.TOO_FEW_PLAYERS;
-        if (forced && currentGame != null) return Start.BUSY;
+        if (currentGame.get() != null) return Start.BUSY;
         String type;
         if (forcedType != null) {
             if (!GAME_TYPES.contains(forcedType)) return Start.UNKNOWN_TYPE;
@@ -328,7 +330,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
         String content = puzzle.content(), answer = puzzle.answer();
 
         final Game game = new Game(type, content, answer, System.currentTimeMillis());
-        currentGame = game;
+        if (!currentGame.compareAndSet(null, game)) return Start.BUSY;
         if (timeoutTask != null) timeoutTask.cancel();
 
         // On crée une copie finale pour le scheduler
@@ -443,7 +445,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     public void onChat(AsyncPlayerChatEvent e) {
         // On crée une copie locale de l'objet du jeu en cours.
         // C'est crucial car cela "capture" l'état du jeu au moment de l'événement.
-        final Game game = this.currentGame;
+        final Game game = currentGame.get();
 
         // Si aucun jeu n'est en cours, ou si la réponse est fausse, on s'arrête.
         // "click" et "craft" ne se gagnent jamais par le chat : leur réponse est interne (jeton, matériau).
@@ -465,14 +467,13 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onCraft(CraftItemEvent e) {
-        String target = craftTarget(currentGame);
+        final Game game = currentGame.get();
+        String target = craftTarget(game);
         if (target == null || !(e.getWhoClicked() instanceof Player p)) return;
         ItemStack result = e.getCurrentItem();
         if (result == null || !result.getType().name().equals(target)) return;
         // Seul l'objet ordinaire compte : un objet du même matériau personnalisé par un plugin (nom, modèle) non
-        if (result.hasItemMeta() || !craftHappens(e, result)) return;
-        final Game game = this.currentGame;
-        if (!target.equals(craftTarget(game)) || !claimGame(game)) return;
+        if (result.hasItemMeta() || !craftHappens(e, result) || !claimGame(game)) return;
         handleWin(p, game);
     }
 
@@ -506,10 +507,8 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
      * Termine le jeu de façon atomique : seul le premier appelant reçoit true.
      * C'est ce qui empêche les victoires multiples (chat asynchrone + clics simultanés).
      */
-    private synchronized boolean claimGame(Game game) {
-        if (currentGame != game) return false;
-        currentGame = null;
-        return true;
+    private boolean claimGame(Game game) {
+        return currentGame.compareAndSet(game, null);
     }
 
     /** Dernière victoire d'un jeu à réponse écrite : réponse, gagnant, moment. */
@@ -659,7 +658,7 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     private void handleClick(CommandSender sender, String[] args) {
         if (!(sender instanceof Player p)) return;
-        final Game game = this.currentGame;
+        final Game game = currentGame.get();
         boolean valid = args.length >= 1 && game != null
             && game.type.equals("click") && game.answer.equals(args[0]);
 
@@ -719,15 +718,14 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
     private void runRewards(Player player, String gameType) {
         Reward reward = pickReward();
         if (reward == null) return;
-        String rewardKey = reward.key();
-        List<String> chosen = reward.commands();
-        Bukkit.getScheduler().runTask(this, () -> {
-            boolean given = false;
-            for (String cmd : chosen) {
-                if (getServer().dispatchCommand(getServer().getConsoleSender(),
-                        cmd.replace("%PLAYER%", player.getName()).replace("%player%", player.getName()))) {
-                    given = true;
-                }
+        boolean given = false;
+        for (String raw : reward.commands()) {
+            String cmd = raw.replace("%PLAYER%", player.getName()).replace("%player%", player.getName());
+            try {
+                given |= getServer().dispatchCommand(getServer().getConsoleSender(), cmd);
+            } catch (RuntimeException e) {
+                // Une commande en échec ne doit pas priver le gagnant des suivantes
+                getLogger().warning("Commande de récompense en échec « " + cmd + " » : " + e.getMessage());
             }
             if (given) logWin(player.getName(), gameType, rewardKey);
         });
@@ -824,24 +822,18 @@ public class SHChatGames extends JavaPlugin implements Listener, TabExecutor {
 
     /** /shchatgames status : jeu en cours, prochain lancement, joueurs comptés contre min-players. */
     private void commandStatus(CommandSender s) {
-        int minPlayers = config.getInt("min-players", 1);
-        String mode;
-        String game;
-        int players;
-        mode = message("status_mode_local");
-        Game current = currentGame;
-        long left = current == null ? 0L : Math.max(0L,
-            current.startTime + Math.max(1, config.getInt("game_timeout_seconds", 60)) * 1000L - System.currentTimeMillis());
-        game = current == null ? message("status_no_game")
-            : message("status_game").replace("%TYPE%", current.type)
-                .replace("%SECONDS%", String.valueOf((left + 999L) / 1000L));
-        players = Bukkit.getOnlinePlayers().size();
-        long wait = nextGameAt - System.currentTimeMillis();
-        String next = nextGameAt == 0L ? message("status_no_schedule")
-            : message("status_next").replace("%SECONDS%", String.valueOf(Math.max(0L, (wait + 999L) / 1000L)));
-        s.sendMessage(message("status_line1").replace("%MODE%", mode).replace("%GAME%", game));
-        s.sendMessage(message("status_line2").replace("%NEXT%", next)
-            .replace("%PLAYERS%", String.valueOf(players)).replace("%MIN%", String.valueOf(minPlayers)));
+        long now = System.currentTimeMillis();
+        Game current = currentGame.get();
+        String game = current == null ? text("status_no_game") : text("status_game", "%TYPE%", current.type, "%SECONDS%",
+            seconds(current.startTime + Math.max(1, config.getInt("game_timeout_seconds", 60)) * 1000L - now));
+        send(s, "status_line1", "%GAME%", game);
+        send(s, "status_line2", "%NEXT%", text("status_next", "%SECONDS%", seconds(nextGameAt - now)),
+            "%PLAYERS%", String.valueOf(playersCount()), "%MIN%", String.valueOf(config.getInt("min-players", 1)));
+    }
+
+    /** Des millisecondes en secondes entières, arrondies au-dessus. */
+    private static String seconds(long millis) {
+        return String.valueOf(Math.max(0L, (millis + 999L) / 1000L));
     }
 
     /** /shchatgames start [jeu] : lance un jeu tout de suite, sans tenir compte de min-players. */
